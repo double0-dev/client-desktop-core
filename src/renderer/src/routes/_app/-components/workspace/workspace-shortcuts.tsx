@@ -46,6 +46,10 @@ const EDITOR_PASSES = new Set<CommandId>([
   'previous-tab',
 ]);
 
+/** A layer over the workspace (a popover, a menu): its text fields keep
+ * every key, the focus walk included - leaving one mid-edit would close it. */
+const TRANSIENT_LAYER = '[data-radix-popper-content-wrapper], [role="menu"], [role="dialog"]';
+
 /**
  * The global workspace key handler. Renders nothing; it attaches one
  * capture-phase `keydown` listener and runs the matching command. Mounted
@@ -358,18 +362,26 @@ export function WorkspaceShortcuts({
       // ⌘W looked dead on every file tab. The editor's other ⌘ combos stay
       // its own (⌘Enter, ⌘T…), as before. Tab cycling and reopen pass for the
       // same reason as close: Monaco binds none of them.
+      // The focus walk passes from EVERY text field in the workspace (a session
+      // view's message box, a page's address bar, the find bar, a rename box):
+      // each one dead-ended the walk - ⇧⌘Arrow did nothing with such a view
+      // open (2026-11-19). The field loses ⇧⌘Arrow's select-to-line-edge; ⇧Home /
+      // ⇧End still do it. A field in a popover or menu keeps it.
       const el = document.activeElement as HTMLElement | null;
       const editable =
         !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       const inEditor = !!el?.closest('.monaco-editor');
-      if (editable && el.closest('.xterm') == null && !inEditor) return;
+      const inField = editable && el.closest('.xterm') == null && !inEditor;
+      if (inField && el.closest(TRANSIENT_LAYER) != null) return;
 
       const keymap = getKeymap();
       // Editor- and terminal-group commands are handled by the focused editor
       // or terminal itself.
       const cmd = allCommands().find((c) => c.group === undefined && matchCombo(e, keymap[c.id]));
       if (!cmd) return;
-      if (inEditor && !EDITOR_PASSES.has(cmd.id) && !cmd.id.startsWith('focus-pane-')) return;
+      const walk = cmd.id.startsWith('focus-pane-');
+      if (inField && !walk) return;
+      if (inEditor && !EDITOR_PASSES.has(cmd.id) && !walk) return;
       e.preventDefault();
       runRef.current(cmd.id);
     };

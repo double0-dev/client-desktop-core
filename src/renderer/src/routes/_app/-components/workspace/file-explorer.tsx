@@ -43,7 +43,11 @@ import {
 } from '@renderer/components/ui/context-menu';
 import { cn, fileName, isPathInside, joinPath, parentDir } from '@renderer/lib/utils';
 import { isWithin, relativeTo } from '@renderer/lib/path-within';
-import { findFocusItem, stepFocusItem } from '@renderer/lib/workspace/focus-regions';
+import {
+  findFocusItem,
+  hasKeyModifier,
+  stepFocusItem,
+} from '@renderer/lib/workspace/focus-regions';
 import { isFileDrag } from '@renderer/lib/workspace/explorer-upload';
 import { useHosts } from '@renderer/lib/hosts/host-directory';
 import { useExplorerUpload } from '@renderer/lib/workspace/use-explorer-upload';
@@ -524,8 +528,10 @@ export function FileExplorer({
   // visible rows, → expands a folder (or steps into an open one), ← collapses
   // an open folder or climbs to the parent. Enter/Space are the rows' own
   // click - open the file, toggle the folder - so walking never opens anything
-  // by itself. The inline create/rename inputs keep their keys.
+  // by itself. The inline create/rename inputs keep their keys. Bare arrows
+  // only: ⇧⌘Arrow is the section walk and must not fold a folder on its way out.
   const onTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (hasKeyModifier(e)) return;
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.closest('[role="menu"]')) return;
     const item = target.closest<HTMLElement>('[data-focus-item]');

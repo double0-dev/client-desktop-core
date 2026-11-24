@@ -48,7 +48,11 @@ import {
 } from '@renderer/components/ui/dropdown-menu';
 import { cn } from '@renderer/lib/utils';
 import { rendererExtension } from '@renderer/lib/extension/registry';
-import { holdSurfaceFocus, stepFocusItem } from '@renderer/lib/workspace/focus-regions';
+import {
+  holdSurfaceFocus,
+  plainArrowStep,
+  stepFocusItem,
+} from '@renderer/lib/workspace/focus-regions';
 
 /**
  * Leaf panes in tree order (splits walked depth-first, children in order), so
@@ -146,12 +150,14 @@ export function VerticalTabsPanel({ cwd }: { cwd: string | null }) {
   // caret stays on the row, so the list can be walked further - the surface
   // stands down from focusing the newly shown terminal/editor for a moment
   // (see focus-regions). Enter/Space on a row select it the click way, which
-  // does hand focus to the tab's content.
+  // does hand focus to the tab's content. Plain ↑/↓ only: ⇧⌘↑/↓ is the
+  // section walk and never picks a tab on its way out.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const delta = plainArrowStep(e);
+    if (delta === null) return;
     const target = e.target as HTMLElement;
     if (target.closest('[role="menu"]')) return;
-    const next = stepFocusItem(e.currentTarget, target, e.key === 'ArrowDown' ? 1 : -1);
+    const next = stepFocusItem(e.currentTarget, target, delta);
     if (!next) return;
     e.preventDefault();
     holdSurfaceFocus();

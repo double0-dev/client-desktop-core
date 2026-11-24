@@ -25,6 +25,38 @@ describe('terminalLineEditSequence', () => {
     expect(terminalLineEditSequence(key('ArrowRight', { metaKey: true }), mac)).toBe('\x05');
   });
 
+  // Both engines send ESC [1;3D for ⌥←, which a default zsh / bash keymap
+  // does not bind: the prompt printed ";3D" instead of jumping a word.
+  it('sends ESC b / ESC f for ⌥← / ⌥→ so the cursor moves a word', () => {
+    expect(terminalLineEditSequence(key('ArrowLeft', { altKey: true }), mac)).toBe('\x1bb');
+    expect(terminalLineEditSequence(key('ArrowRight', { altKey: true }), mac)).toBe('\x1bf');
+  });
+
+  it('sends ESC DEL for ⌥⌫ so the word before the cursor is deleted', () => {
+    expect(terminalLineEditSequence(key('Backspace', { altKey: true }), mac)).toBe('\x1b\x7f');
+  });
+
+  it('leaves ⌥ with another modifier and ⌥ on other keys alone', () => {
+    expect(
+      terminalLineEditSequence(key('ArrowLeft', { altKey: true, shiftKey: true }), mac),
+    ).toBeNull();
+    expect(
+      terminalLineEditSequence(key('ArrowLeft', { altKey: true, ctrlKey: true }), mac),
+    ).toBeNull();
+    expect(terminalLineEditSequence(key('ArrowUp', { altKey: true }), mac)).toBeNull();
+    expect(terminalLineEditSequence(key('b', { altKey: true }), mac)).toBeNull();
+  });
+
+  // A ⌫ while an input method composes edits the composition, not the shell line.
+  it('leaves keys pressed during an input-method composition alone', () => {
+    expect(
+      terminalLineEditSequence({ ...key('Backspace', { altKey: true }), isComposing: true }, mac),
+    ).toBeNull();
+    expect(
+      terminalLineEditSequence({ ...key('Backspace', { metaKey: true }), isComposing: true }, mac),
+    ).toBeNull();
+  });
+
   it('leaves a plain Backspace and arrow to xterm', () => {
     expect(terminalLineEditSequence(key('Backspace'), mac)).toBeNull();
     expect(terminalLineEditSequence(key('ArrowLeft'), mac)).toBeNull();
@@ -56,5 +88,7 @@ describe('terminalLineEditSequence', () => {
     expect(
       terminalLineEditSequence(key('Backspace', { metaKey: true }), { mac: false }),
     ).toBeNull();
+    // Off macOS Alt+Arrow is the program's to read (and Ctrl+Arrow moves a word).
+    expect(terminalLineEditSequence(key('ArrowLeft', { altKey: true }), { mac: false })).toBeNull();
   });
 });

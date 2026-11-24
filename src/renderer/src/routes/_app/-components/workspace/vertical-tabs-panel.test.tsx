@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { VerticalTabsPanel } from '@renderer/routes/_app/-components/workspace/vertical-tabs-panel';
 import type { WorkspaceLayout } from '@renderer/lib/workspace/layout';
 import { clearTerminalBusy, setTerminalBusy } from '@renderer/lib/terminal/busy';
@@ -64,5 +65,28 @@ describe('VerticalTabsPanel status dot', () => {
     expect(dot.nextElementSibling).toBe(screen.getByRole('button', { name: 'Close Claude Code' }));
     expect(dotOf('auth.ts')).toBeNull();
     expect(screen.getByRole('button', { name: 'Close auth.ts (unsaved)' })).toBeInTheDocument();
+  });
+});
+
+describe('VerticalTabsPanel keyboard', () => {
+  it('picks a tab on a plain ↑/↓ only, never on the ⇧⌘↑/↓ section walk', async () => {
+    // The global handler moves focus out of the list in the capture phase and
+    // the same event then bubbles here: stepping on it too switched the tab
+    // on the way out of the panel.
+    const ctx = fakeLayoutContext('session-1', { layout: LAYOUT });
+    render(<VerticalTabsPanel cwd="/repo/acme" />, { wrapper: withLayout(ctx) });
+    const user = userEvent.setup();
+    row('pnpm test').focus();
+
+    await user.keyboard('{Shift>}{Meta>}{ArrowDown}{/Meta}{/Shift}');
+    await user.keyboard('{Shift>}{Control>}{ArrowUp}{/Control}{/Shift}');
+    expect(ctx.dispatch).not.toHaveBeenCalled();
+
+    await user.keyboard('{ArrowDown}');
+    expect(ctx.dispatch).toHaveBeenCalledWith({
+      type: 'setActiveTab',
+      paneId: 'p1',
+      tabId: 'file',
+    });
   });
 });

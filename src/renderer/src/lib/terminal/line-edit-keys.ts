@@ -10,6 +10,17 @@
  * Ctrl+U (kill to line start; zsh's emacs map kills the whole line), Ctrl+A
  * (line start) and Ctrl+E (line end).
  *
+ * ⌥← / ⌥→ / ⌥⌫ move or delete a word, as in every macOS text field. xterm 6
+ * sends the modifier-encoded arrows (`ESC [1;3D` / `ESC [1;3C`) for ⌥Arrow,
+ * whatever `macOptionIsMeta` says, and zsh's and bash's default keymaps do
+ * not bind them, so the shell
+ * printed `;3D` / `;3C` at the prompt (2026-11-19). The common Mac terminals
+ * send the meta forms instead - `ESC b` / `ESC f` (backward / forward word)
+ * and `ESC DEL` (kill the word before the cursor) - which readline, zle, fish
+ * and Claude Code all read as word keys. Applied on every screen, full-screen
+ * programs included (Claude Code runs on the alternate screen): a vim or tmux
+ * `M-Left` binding sees `ESC b`, as under the common Mac terminals' defaults.
+ *
  * macOS only: off macOS Ctrl+U / Ctrl+A / Ctrl+E are already the keys, and the
  * Super key belongs to the window manager.
  */
@@ -20,18 +31,28 @@ interface KeyLike {
   shiftKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  isComposing?: boolean;
 }
 
-const SEQUENCES: Record<string, string> = {
+const COMMAND_SEQUENCES: Record<string, string> = {
   Backspace: '\x15', // Ctrl+U
   ArrowLeft: '\x01', // Ctrl+A
   ArrowRight: '\x05', // Ctrl+E
 };
 
-/** The bytes to send for a macOS ⌘ line-editing key, or null. */
+const OPTION_SEQUENCES: Record<string, string> = {
+  Backspace: '\x1b\x7f', // ESC DEL: backward-kill-word
+  ArrowLeft: '\x1bb', // ESC b: backward-word
+  ArrowRight: '\x1bf', // ESC f: forward-word
+};
+
+/** The bytes to send for a macOS ⌘ / ⌥ line-editing key, or null. */
 export function terminalLineEditSequence(event: KeyLike, opts: { mac: boolean }): string | null {
-  if (!opts.mac) return null;
-  // Only bare ⌘: ⇧⌘Arrow is the focus walk, ⌃⌘Arrow and ⌥⌘Arrow are app keys.
-  if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
-  return SEQUENCES[event.key] ?? null;
+  if (!opts.mac || event.isComposing) return null;
+  // Only a bare ⌘ or a bare ⌥: ⇧⌘Arrow is the focus walk, ⌃⌘Arrow and
+  // ⌥⌘Arrow are app keys, ⇧⌥Arrow stays a selection-style key for TUIs.
+  if (event.ctrlKey || event.shiftKey) return null;
+  if (event.metaKey && !event.altKey) return COMMAND_SEQUENCES[event.key] ?? null;
+  if (event.altKey && !event.metaKey) return OPTION_SEQUENCES[event.key] ?? null;
+  return null;
 }

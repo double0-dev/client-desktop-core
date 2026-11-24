@@ -34,6 +34,8 @@ vitest.config.ts
 electron-builder.core.yml
 core-paths.txt
 README.md
+# The README's screenshot of Core (persona data, no extension surfaces, 2026-11-19).
+.github/screenshot.png
 # The core's licence: Apache-2.0 (user decision 2026-11-08). It covers what this
 # list exports; the official build keeps pro/ proprietary in the private repository.
 LICENSE

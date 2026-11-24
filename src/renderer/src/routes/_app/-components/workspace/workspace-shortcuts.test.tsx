@@ -128,13 +128,43 @@ describe('WorkspaceShortcuts gating by the focused element', () => {
     expect(ctx.closeTab).toHaveBeenCalledWith('ed1');
   });
 
-  it('ignores everything while a plain input has focus', () => {
+  it('lets only the focus walk through from a plain text field', () => {
+    // A session view's message box is a plain textarea: held back like every
+    // other combo, ⇧⌘Arrow went nowhere while such a view was open (2026-11-19).
     const ctx = mount();
     document.querySelector<HTMLElement>('#plain')!.focus();
-    window.dispatchEvent(combo('ArrowLeft', { shiftKey: true }));
     window.dispatchEvent(combo('KeyT'));
-    expect(ctx.dispatch).not.toHaveBeenCalled();
     expect(ctx.addTerminal).not.toHaveBeenCalled();
+    window.dispatchEvent(combo('ArrowLeft', { shiftKey: true }));
+    expect(ctx.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'setActiveTab', tabId: 'conversation' }),
+    );
+  });
+
+  it('lets the focus walk through from a message box textarea', () => {
+    const ctx = mount();
+    document.body.insertAdjacentHTML('beforeend', '<div><textarea id="composer"></textarea></div>');
+    const composer = document.querySelector<HTMLElement>('#composer')!;
+    composer.focus();
+    const e = combo('ArrowLeft', { shiftKey: true });
+    window.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(ctx.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'setActiveTab', tabId: 'conversation' }),
+    );
+  });
+
+  it('leaves every key to a text field inside a popover or menu', () => {
+    const ctx = mount();
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div data-radix-popper-content-wrapper><input id="pop" /></div>',
+    );
+    document.querySelector<HTMLElement>('#pop')!.focus();
+    const e = combo('ArrowLeft', { shiftKey: true });
+    window.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(ctx.dispatch).not.toHaveBeenCalled();
   });
 });
 

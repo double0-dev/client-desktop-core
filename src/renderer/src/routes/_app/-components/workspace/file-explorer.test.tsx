@@ -358,6 +358,29 @@ describe('keyboard navigation', () => {
     expect(ctx.openFile).not.toHaveBeenCalled();
   });
 
+  it('leaves the tree alone on ⇧⌘Arrow - that is the section walk', async () => {
+    // The global handler moves focus out in the capture phase and the same
+    // event then bubbles into the tree: ⇧⌘← used to collapse the focused
+    // folder (and ⇧⌘→ expand one) on its way out of the explorer.
+    await mount();
+    await screen.findByText('src');
+    screen.getByTitle(ROOT).focus();
+    await user.keyboard('{ArrowDown}{ArrowRight}');
+    expect(await screen.findByText('index.ts')).toBeInTheDocument();
+
+    for (const combo of [
+      '{Shift>}{Meta>}{ArrowLeft}{/Meta}{/Shift}',
+      '{Shift>}{Control>}{ArrowLeft}{/Control}{/Shift}',
+      '{Shift>}{Meta>}{ArrowRight}{/Meta}{/Shift}',
+      '{Shift>}{Meta>}{ArrowDown}{/Meta}{/Shift}',
+      '{Shift>}{Meta>}{ArrowUp}{/Meta}{/Shift}',
+    ]) {
+      await user.keyboard(combo);
+      expect(screen.getByText('index.ts')).toBeInTheDocument();
+      expect(focusedKey()).toBe(`${ROOT}/src`);
+    }
+  });
+
   it('opens a file only on Enter, never by arrowing onto it', async () => {
     await mount();
     await screen.findByText('README.md');

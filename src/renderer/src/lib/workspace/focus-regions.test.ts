@@ -13,6 +13,7 @@ import {
   getFocusMode,
   holdSurfaceFocus,
   isSurfaceFocusHeld,
+  hasKeyModifier,
   plainArrowStep,
   regionInDirection,
   regionOf,
@@ -241,6 +242,16 @@ describe('DOM conventions', () => {
     expect(plainArrowStep(key('ArrowDown', { ctrlKey: true, shiftKey: true }))).toBeNull();
     for (const mod of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'] as const) {
       expect(plainArrowStep(key('ArrowDown', { [mod]: true }))).toBeNull();
+    }
+  });
+
+  it('hasKeyModifier is true for any held modifier, so trees skip the section walk', () => {
+    const key = (mods: Partial<KeyboardEventInit> = {}): KeyboardEvent =>
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', ...mods });
+    expect(hasKeyModifier(key())).toBe(false);
+    expect(hasKeyModifier(key({ metaKey: true, shiftKey: true }))).toBe(true);
+    for (const mod of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'] as const) {
+      expect(hasKeyModifier(key({ [mod]: true }))).toBe(true);
     }
   });
 

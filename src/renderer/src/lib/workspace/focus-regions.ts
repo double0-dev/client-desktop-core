@@ -186,10 +186,22 @@ export function stepFocusItem(
 export function plainArrowStep(
   e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
 ): 1 | -1 | null {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
+  if (hasKeyModifier(e)) return null;
   if (e.key === 'ArrowDown') return 1;
   if (e.key === 'ArrowUp') return -1;
   return null;
+}
+
+/**
+ * True when a key press carries a modifier. A list or tree acts on its arrow
+ * keys only without one: ⇧⌘Arrow is the section walk, and the same event
+ * bubbles into the region it left after the global handler (capture phase)
+ * moved focus - the explorer collapsed the focused folder on ⇧⌘← (2026-11-19).
+ */
+export function hasKeyModifier(
+  e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+): boolean {
+  return e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
 }
 
 /** The item keyed `key` inside `container` (an id or path - matched by value,

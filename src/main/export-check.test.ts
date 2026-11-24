@@ -465,6 +465,17 @@ describe('checkFeatureWords', () => {
     expect(checkFeatureWords(root, WORDS)).toEqual([]);
   });
 
+  // A screenshot's compressed bytes spelled a short feature word by chance
+  // (2026-11-19). Words are about code and prose; the denylist, which looks
+  // for identities, still reads binary files (an image's metadata).
+  it('skips binary files, reading text that merely looks odd', () => {
+    const root = tree({
+      'a.png': `\x89PNG\r\n\x1a\n\x00\x00widget\x00`,
+      'notes.txt': 'not binary: widget\n',
+    });
+    expect(checkFeatureWords(root, WORDS).map((f) => f.path)).toEqual(['notes.txt']);
+  });
+
   it('counts per word and per file, most first', () => {
     const report = featureWordReport([
       { path: 'b.ts', rule: 'feature word', line: 1, detail: 'widget' },

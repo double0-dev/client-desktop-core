@@ -5,6 +5,8 @@ in its own git worktree if you like), terminals that keep running across
 restarts, a file explorer with git status, and an editor with language
 servers and previews. Cross-platform (macOS, Windows, Linux).
 
+![double0 Core: a project's sessions, the file explorer with git status and the editor](.github/screenshot.png)
+
 This repository is the open core. The official build adds its own features on
 top through a small set of extension points; none of that code lives here, and
 the core builds, tests and runs on its own.

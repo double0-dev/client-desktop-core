@@ -388,7 +388,11 @@ export function checkFeatureWords(root, wordsText) {
   const findings = [];
   for (const path of walk(root)) {
     if (path === 'pnpm-lock.yaml') continue;
-    const text = readFileSync(join(root, path)).toString('latin1');
+    const bytes = readFileSync(join(root, path));
+    // A binary file (an image) holds no vocabulary, and its compressed bytes
+    // can spell a short word by chance. The denylist still reads it.
+    if (bytes.subarray(0, 8192).includes(0)) continue;
+    const text = bytes.toString('latin1');
     // Line starts once per file: lineAt walks from the top for every match.
     const starts = [0];
     for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);

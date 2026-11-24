@@ -15,12 +15,15 @@ import { THEME_STORAGE_KEY, emitThemeChange } from '@renderer/lib/settings/theme
 import { getTerminalFind } from '@renderer/lib/terminal/find';
 import { applyGrid, noteTerminalInteraction } from '@renderer/lib/terminal/shared-grid';
 
-// `isWindows` is read off the user agent at import; a getter lets a test flip it.
-const platform = vi.hoisted(() => ({ windows: false }));
+// `isWindows` / `isMac` are read off the user agent at import; getters let a test flip them.
+const platform = vi.hoisted(() => ({ windows: false, mac: false }));
 vi.mock('@renderer/lib/settings/keyboard-shortcuts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   get isWindows() {
     return platform.windows;
+  },
+  get isMac() {
+    return platform.mac;
   },
 }));
 
@@ -246,6 +249,61 @@ describe('Shift+Enter sends a newline instead of submitting', () => {
   it('leaves other keys alone', () => {
     const handle = handlerFor(ptyId());
     expect(handle(key({ key: 'a', type: 'keydown', shiftKey: true }))).toBe(true);
+  });
+});
+
+describe('macOS word keys', () => {
+  // xterm 6 sends ESC [1;3D for ⌥←, which a default zsh keymap does not bind:
+  // the prompt printed ";3D". The pool writes the meta form instead, once.
+  const handlerFor = (id: string): ((e: KeyboardEvent) => boolean) => {
+    let captured: ((e: KeyboardEvent) => boolean) | undefined;
+    const spy = vi
+      .spyOn(Terminal.prototype, 'attachCustomKeyEventHandler')
+      .mockImplementation(function (handler: (e: KeyboardEvent) => boolean) {
+        captured = handler;
+      });
+    acquireTerminal(id);
+    spy.mockRestore();
+    return captured!;
+  };
+
+  const optionKey = (key: string, type: string): KeyboardEvent =>
+    ({
+      type,
+      key,
+      shiftKey: false,
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      preventDefault: vi.fn(),
+    }) as unknown as KeyboardEvent;
+
+  beforeEach(() => {
+    platform.mac = true;
+  });
+  afterEach(() => {
+    platform.mac = false;
+  });
+
+  it('writes ESC b / ESC f for ⌥← / ⌥→ and keeps xterm’s own sequence out', () => {
+    const id = ptyId();
+    const handle = handlerFor(id);
+    const left = optionKey('ArrowLeft', 'keydown');
+    expect(handle(left)).toBe(false);
+    expect(left.preventDefault).toHaveBeenCalled();
+    expect(write).toHaveBeenLastCalledWith(id, '\x1bb');
+    expect(handle(optionKey('ArrowRight', 'keydown'))).toBe(false);
+    expect(write).toHaveBeenLastCalledWith(id, '\x1bf');
+    disposePooledTerminal(id);
+  });
+
+  it('swallows the keyup half without writing twice', () => {
+    const id = ptyId();
+    const handle = handlerFor(id);
+    handle(optionKey('ArrowLeft', 'keydown'));
+    expect(handle(optionKey('ArrowLeft', 'keyup'))).toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+    disposePooledTerminal(id);
   });
 });
 

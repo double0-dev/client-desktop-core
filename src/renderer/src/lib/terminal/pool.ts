@@ -339,8 +339,8 @@ export function acquireTerminal(ptyId: string): PooledTerminal {
         if (event.type === 'keydown' && text) void navigator.clipboard?.writeText(text);
         return false;
       }
-      // ⌘⌫ / ⌘← / ⌘→ on macOS (see line-edit-keys.ts): the readline control
-      // byte for "delete to line start" / "line start" / "line end".
+      // ⌘⌫ / ⌘← / ⌘→ and ⌥⌫ / ⌥← / ⌥→ on macOS (see line-edit-keys.ts): the
+      // readline bytes for line start / end / delete and word moves / delete.
       const lineEdit = terminalLineEditSequence(event, { mac: isMac });
       if (lineEdit) {
         event.preventDefault();
