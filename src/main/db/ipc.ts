@@ -36,12 +36,20 @@ export type DbChange =
   | { table: TableName; type: 'delete'; id: string };
 
 /**
+ * What main says about a session row it wrote itself: `reset` = a status
+ * main put back (the stale-session sweep, an extension's launch reconcile),
+ * not one a session reported - a follower must not read it as the session
+ * doing something.
+ */
+export type SessionRowMeta = { reset?: boolean };
+
+/**
  * A row change made in main outside these handlers (the startup
  * crash-recovery sweep, crash-recovery.ts) takes the same path to the
  * renderers as an IPC write.
  */
-export function broadcastDbChange(change: DbChange): void {
-  broadcast(change);
+export function broadcastDbChange(change: DbChange, meta: SessionRowMeta = {}): void {
+  broadcast(change, meta);
 }
 
 const sessionDeletedListeners = new Set<(sessionId: string) => void>();
@@ -56,13 +64,16 @@ export function onSessionRowDeleted(listener: (sessionId: string) => void): () =
   return () => sessionDeletedListeners.delete(listener);
 }
 
-const sessionRowListeners = new Set<(row: unknown) => void>();
+const sessionRowListeners = new Set<(row: unknown, meta: SessionRowMeta) => void>();
 
 /**
  * Main-side hook for an inserted or updated session row (a remote session's
  * host manifest follows its label and folders, hosts/session-manifests.ts).
+ * `meta.reset` marks a status main put back itself (`SessionRowMeta`).
  */
-export function onSessionRowChanged(listener: (row: unknown) => void): () => void {
+export function onSessionRowChanged(
+  listener: (row: unknown, meta: SessionRowMeta) => void,
+): () => void {
   sessionRowListeners.add(listener);
   return () => sessionRowListeners.delete(listener);
 }
@@ -79,11 +90,11 @@ export function onProjectRowsChanged(listener: () => void): () => void {
 }
 
 /** Push a row change to every live window so each renderer's collection updates. */
-function broadcast(change: DbChange): void {
+function broadcast(change: DbChange, meta: SessionRowMeta = {}): void {
   if (change.table === 'agent_sessions' && change.type === 'delete') {
     for (const listener of sessionDeletedListeners) listener(change.id);
   } else if (change.table === 'agent_sessions' && change.type !== 'delete') {
-    for (const listener of sessionRowListeners) listener(change.row);
+    for (const listener of sessionRowListeners) listener(change.row, meta);
   }
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send('db:change', change);

@@ -20,11 +20,20 @@ vi.mock('@renderer/lib/hosts/host-of-path', () => ({
 }));
 /** The Monaco view is not under test: a stand-in that reports its props. */
 const views: Array<Record<string, unknown>> = [];
+/** The positions the editor was asked to reveal, with their options. */
+const reveals: unknown[][] = [];
 vi.mock('@renderer/components/monaco-editor', async () => {
   const React = await import('react');
   return {
-    MonacoEditorView: React.forwardRef(function View(props: Record<string, unknown>) {
+    MonacoEditorView: React.forwardRef(function View(
+      props: Record<string, unknown>,
+      ref: React.Ref<unknown>,
+    ) {
       views.push(props);
+      React.useImperativeHandle(ref, () => ({
+        revealPosition: (...args: unknown[]) => reveals.push(args),
+        setGitBase: () => undefined,
+      }));
       return <div data-testid="monaco" />;
     }),
   };
@@ -53,6 +62,7 @@ const BUILD_BOX = [{ id: 'h1', label: 'build-box' }];
 beforeEach(() => {
   vi.resetModules();
   views.length = 0;
+  reveals.length = 0;
   window.localStorage.clear();
   window.localStorage.setItem(
     'double0-hosts',
@@ -193,5 +203,21 @@ describe('FileEditor on a remote host', () => {
     );
     await screen.findByTestId('monaco');
     expect(readFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('FileEditor reveal requests', () => {
+  // An opener acting while the user types elsewhere places the caret and the
+  // keyboard stays where it is; a terminal file link's click still takes it
+  // into the editor.
+  it('puts the caret at the asked line, moving the keyboard only when asked to', async () => {
+    const { requestEditorReveal } = await import('@renderer/lib/workspace/editor-reveal');
+    requestEditorReveal('/tmp/acme/app.py', { line: 4, focus: false });
+    await renderEditor('/tmp/acme/app.py');
+    const onReady = views[views.length - 1].onReady as (text: string) => void;
+    act(() => onReady('print(1)\n'));
+    await waitFor(() => expect(reveals).toEqual([[4, undefined, { focus: false }]]));
+    act(() => requestEditorReveal('/tmp/acme/app.py', { line: 9, column: 2 }));
+    await waitFor(() => expect(reveals[1]).toEqual([9, 2, { focus: true }]));
   });
 });

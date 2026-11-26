@@ -71,9 +71,10 @@ export type MonacoEditorHandle = {
   setGitBase(base: GitGutterBase): void;
   /** The live model - Phase 2 attaches language clients to it. */
   getModel(): monacoNs.editor.ITextModel | null;
-  /** Put the caret at a 1-based line / column (clamped to the document),
-   * scroll it to the middle and focus the editor. No-op before ready. */
-  revealPosition(line: number, column?: number): void;
+  /** Put the caret at a 1-based line / column (clamped to the document) and
+   * scroll it to the middle; the editor takes the keyboard unless
+   * `focus: false`. No-op before ready. */
+  revealPosition(line: number, column?: number, opts?: { focus?: boolean }): void;
 };
 
 export const MonacoEditorView = forwardRef<
@@ -353,14 +354,14 @@ export const MonacoEditorView = forwardRef<
       getModel() {
         return editorRef.current?.getModel() ?? null;
       },
-      revealPosition(line, column = 1) {
+      revealPosition(line, column = 1, opts) {
         const editor = editorRef.current;
         const model = editor?.getModel();
         if (!editor || !model) return;
         const position = model.validatePosition({ lineNumber: line, column });
         editor.setPosition(position);
         editor.revealPositionInCenter(position);
-        editor.focus();
+        if (opts?.focus !== false) editor.focus();
       },
     }),
     [mon],

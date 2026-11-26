@@ -298,7 +298,10 @@ export function FileEditor({
     if (!editorReady) return;
     const apply = (): void => {
       const position = takeEditorReveal(filePath);
-      if (position) handleRef.current?.revealPosition(position.line, position.column);
+      if (position)
+        handleRef.current?.revealPosition(position.line, position.column, {
+          focus: position.focus !== false,
+        });
     };
     apply();
     return subscribeEditorReveal(apply);

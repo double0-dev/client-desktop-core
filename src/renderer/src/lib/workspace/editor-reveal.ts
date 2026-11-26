@@ -5,7 +5,17 @@
  * (`lib/terminal/file-links.ts`); any other opener with a position can use it.
  */
 
-export type RevealPosition = { line: number; column?: number };
+export type RevealPosition = {
+  line: number;
+  column?: number;
+  /**
+   * Whether the reveal moves the keyboard into the editor (default true). An
+   * opener acting while the user types elsewhere - a file opened beside a
+   * terminal on someone else's ask - passes false: the caret is placed, the
+   * keyboard stays where it is.
+   */
+  focus?: boolean;
+};
 
 /**
  * How long a request waits for its editor. An open that fails (a binary or

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { presentImperative } from '@renderer/lib/imperative-root';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@renderer/components/ui/button';
@@ -60,6 +60,20 @@ export type ChoiceOptions<T extends string> = {
   choices: { value: T; label: string; destructive?: boolean }[];
   /** Label for the dismissing action (default "Cancel"); it resolves null. */
   cancelLabel?: string;
+  /**
+   * Text shown exactly as written below the description - monospace, its
+   * line breaks and spaces kept, wrapped - for a choice about that text (a
+   * command someone else wrote): what the user reads is what is meant.
+   */
+  literal?: string;
+  /**
+   * Put the keyboard on the dismissing action instead of the last choice: a
+   * stray Enter or Space (the user was typing when the dialog opened) then
+   * declines instead of accepting.
+   */
+  focusCancel?: boolean;
+  /** Aborting closes the dialog as a dismissal (the question was withdrawn). */
+  signal?: AbortSignal;
 };
 
 /**
@@ -160,15 +174,38 @@ function ChoiceHost<T extends string>({
     setOpen(false);
     onDone(value);
   };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  const { signal } = opts;
+  useEffect(() => {
+    if (!signal) return;
+    const onAbort = (): void => finishRef.current(null);
+    if (signal.aborted) onAbort();
+    signal.addEventListener('abort', onAbort);
+    return () => signal.removeEventListener('abort', onAbort);
+  }, [signal]);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && finish(null)}>
       <DialogContent showCloseButton={false}>
-        <DialogHeader>
+        <DialogHeader className={opts.literal !== undefined ? 'min-w-0' : undefined}>
           <DialogTitle>{opts.title}</DialogTitle>
           {opts.description && <DialogDescription>{opts.description}</DialogDescription>}
         </DialogHeader>
+        {opts.literal !== undefined && (
+          <pre
+            data-testid="choice-literal"
+            className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground"
+          >
+            {opts.literal}
+          </pre>
+        )}
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => finish(null)}>
+          <Button
+            variant="outline"
+            size="sm"
+            autoFocus={opts.focusCancel === true}
+            onClick={() => finish(null)}
+          >
             {opts.cancelLabel ?? 'Cancel'}
           </Button>
           {opts.choices.map((c, i) => (
@@ -182,7 +219,7 @@ function ChoiceHost<T extends string>({
                     : 'outline'
               }
               size="sm"
-              autoFocus={i === opts.choices.length - 1}
+              autoFocus={!opts.focusCancel && i === opts.choices.length - 1}
               onClick={() => finish(c.value)}
             >
               {c.label}

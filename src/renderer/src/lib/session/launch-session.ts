@@ -102,6 +102,13 @@ export type LaunchSessionOptions = {
    * uuid otherwise.
    */
   id?: string;
+  /**
+   * Where a launch that created nothing says why (no usable branch name, the
+   * worktree or branch command failed). Absent = an alert dialog, as for a
+   * launch from the user's own hand; a caller that answers someone else
+   * passes its own, so no dialog appears in front of the user.
+   */
+  reportError?: (failure: { title: string; description: string }) => void;
 };
 
 /**
@@ -121,6 +128,11 @@ export type LaunchSessionOptions = {
  * setup tab itself is still added on first mount (see session-setup).
  */
 export async function launchSession(opts: LaunchSessionOptions): Promise<string | null> {
+  const fail = async (title: string, description: string): Promise<null> => {
+    if (opts.reportError) opts.reportError({ title, description });
+    else await alertDialog({ title, description });
+    return null;
+  };
   // Clamped up front, before the worktree is cut: a label the schema rejects
   // would otherwise throw out of `insert` with the branch already created.
   const trimmed = clampLabel(opts.name);
@@ -149,11 +161,10 @@ export async function launchSession(opts: LaunchSessionOptions): Promise<string 
     }
   } else if (opts.worktree && base) {
     if (!wanted) {
-      await alertDialog({
-        title: 'Couldn’t create a worktree',
-        description: 'The session name has no usable characters for a branch name.',
-      });
-      return null;
+      return fail(
+        'Couldn’t create a worktree',
+        'The session name has no usable characters for a branch name.',
+      );
     }
     // The worktree belongs to the repo that actually contains the session's
     // folder, which is not always the project folder: a project can be a folder
@@ -171,8 +182,7 @@ export async function launchSession(opts: LaunchSessionOptions): Promise<string 
       worktreePath = joinPath(joinPath(worktreeBase, '.worktree'), branch);
       const res = await window.api.git.worktreeAdd(worktreeBase, worktreePath, branch);
       if (res?.error) {
-        await alertDialog({ title: 'Couldn’t create a worktree', description: res.error });
-        return null;
+        return fail('Couldn’t create a worktree', res.error);
       }
       rootPath = reRootInWorktree(rootPath, worktreeBase, worktreePath);
       // Seed it with the project's ticked ignored files (.env and friends)
@@ -202,18 +212,16 @@ export async function launchSession(opts: LaunchSessionOptions): Promise<string 
     // No worktree: the session runs in the folder itself, so the branch is cut
     // there - in the repo containing it, from whatever is checked out.
     if (!wanted) {
-      await alertDialog({
-        title: 'Couldn’t create a branch',
-        description: 'The session name has no usable characters for a branch name.',
-      });
-      return null;
+      return fail(
+        'Couldn’t create a branch',
+        'The session name has no usable characters for a branch name.',
+      );
     }
     const repoRoot = (await window.api?.git?.repoRoot?.(base))?.root ?? base;
     const branch = uniqueBranchName(wanted, await takenWorktreeNames(repoRoot));
     const res = await window.api?.git?.createBranch?.(repoRoot, branch, true);
     if (res?.error) {
-      await alertDialog({ title: 'Couldn’t create a branch', description: res.error });
-      return null;
+      return fail('Couldn’t create a branch', res.error);
     }
   }
 

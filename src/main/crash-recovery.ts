@@ -55,6 +55,8 @@ export async function sweepStaleSessions(
     .set({ status: 'idle', updatedAt: sql`now()` })
     .where(inArray(agentSessions.id, stale))
     .returning();
-  for (const row of rows) broadcastDbChange({ table: 'agent_sessions', type: 'update', row });
+  // A reset, not a turn that ended: a follower of session rows must not read it as one.
+  for (const row of rows)
+    broadcastDbChange({ table: 'agent_sessions', type: 'update', row }, { reset: true });
   return rows.map((r) => r.id);
 }

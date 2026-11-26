@@ -47,6 +47,8 @@ export async function runMigrations(
     console.log(`[db] backed up data dir to ${backupDir}`);
   }
 
+  if (pending.length > 0 && applied.size > 0) await realignMigrationIds(db);
+
   const started = performance.now();
   await migrate(db, { migrationsFolder: folder });
   const ms = Math.round(performance.now() - started);
@@ -56,6 +58,23 @@ export async function runMigrations(
   } else {
     console.log(`[db] schema up to date - ${applied.size} migration(s) already applied (${ms}ms)`);
   }
+}
+
+/**
+ * Moves the migrations table's id sequence up to its highest id. Some older
+ * databases hold rows with ids the sequence never handed out (the dev DB of
+ * 2026-11-25: ids up to 52, sequence at 48), so the migrator's next insert
+ * reused an id and every launch failed on `__drizzle_migrations_pkey` - after
+ * the migration's own statements had run, inside its rolled-back transaction.
+ * Only ever moves the sequence forward.
+ */
+async function realignMigrationIds(db: Db): Promise<void> {
+  await db.$client.query(
+    `select setval(pg_get_serial_sequence('drizzle.__drizzle_migrations', 'id'), m)
+       from (select max(id) as m from drizzle.__drizzle_migrations) t
+      where m is not null
+        and m > (select last_value from drizzle.__drizzle_migrations_id_seq)`,
+  );
 }
 
 /**

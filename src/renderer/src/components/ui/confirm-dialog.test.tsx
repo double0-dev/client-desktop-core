@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RotateCcw } from 'lucide-react';
-import { alertDialog, confirmDialog } from '@renderer/components/ui/confirm-dialog';
+import { alertDialog, choiceDialog, confirmDialog } from '@renderer/components/ui/confirm-dialog';
 
 /**
  * These dialogs mount their own one-off React roots into document.body rather
@@ -149,5 +149,48 @@ describe('alertDialog', () => {
     const done = alertDialog({ title: 'Heads up', dismissLabel: 'Got it' });
     await user.click(await screen.findByRole('button', { name: 'Got it' }));
     await done;
+  });
+});
+
+describe('choiceDialog', () => {
+  const choices = [
+    { value: 'all' as const, label: 'Always' },
+    { value: 'one' as const, label: 'Once' },
+  ];
+
+  it('focuses the last choice by default', async () => {
+    const answer = choiceDialog({ title: 'Pick', choices });
+    const once = await screen.findByRole('button', { name: 'Once' });
+    await waitFor(() => expect(once).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await expect(answer).resolves.toBe('one');
+  });
+
+  // A dialog that opens while the user types: their next Enter must decline,
+  // never accept something they have not read.
+  it('holds the keyboard on the dismissing action with focusCancel, so Enter declines', async () => {
+    const answer = choiceDialog({ title: 'Pick', choices, cancelLabel: 'No', focusCancel: true });
+    const no = await screen.findByRole('button', { name: 'No' });
+    await waitFor(() => expect(no).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Once' })).not.toHaveFocus();
+    await user.keyboard('{Enter}');
+    await expect(answer).resolves.toBeNull();
+  });
+
+  it('shows literal text as written, line breaks and spaces kept', async () => {
+    const answer = choiceDialog({ title: 'Pick', choices, literal: 'a  b\n<c>' });
+    const block = await screen.findByTestId('choice-literal');
+    expect(block.textContent).toBe('a  b\n<c>');
+    expect(block.className).toContain('whitespace-pre-wrap');
+    await user.keyboard('{Escape}');
+    await expect(answer).resolves.toBeNull();
+  });
+
+  it('closes as a dismissal when its signal aborts', async () => {
+    const ctl = new AbortController();
+    const answer = choiceDialog({ title: 'Pick', choices, signal: ctl.signal });
+    await screen.findByRole('dialog');
+    ctl.abort();
+    await expect(answer).resolves.toBeNull();
   });
 });

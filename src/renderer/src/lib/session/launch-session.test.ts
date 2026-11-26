@@ -66,7 +66,7 @@ function apiWithGit(taken: { branches?: string[]; worktrees?: string[] } = {}) {
           fetchedAt: null,
         },
       })),
-      worktreeAdd: vi.fn(async () => ({ ok: true })),
+      worktreeAdd: vi.fn(async (): Promise<{ ok?: true; error?: string }> => ({ ok: true })),
       createBranch: vi.fn(async (): Promise<{ ok?: true; error?: string }> => ({ ok: true })),
       worktreeSeed: vi.fn(async () => ({ copied: [], skipped: [], errors: [] })),
     },
@@ -165,6 +165,23 @@ describe('launchSession worktree naming', () => {
     expect(await launchSession({ ...OPTS, name: '///' })).toBeNull();
     expect(api.git.worktreeAdd).not.toHaveBeenCalled();
     expect(alertDialog).toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('tells a failure to the caller instead of a dialog when the caller asks to hear it', async () => {
+    // A launch made for someone else (a request the user already answered)
+    // must not put a second dialog in front of the user: the failure goes
+    // back to the caller, and nothing is created.
+    const api = apiWithGit();
+    api.git.worktreeAdd.mockResolvedValueOnce({ error: 'fatal: not a git repository' });
+    const reportError = vi.fn();
+
+    expect(await launchSession({ ...OPTS, name: 'Fix Login Redirect', reportError })).toBeNull();
+    expect(reportError).toHaveBeenCalledWith({
+      title: 'Couldn’t create a worktree',
+      description: 'fatal: not a git repository',
+    });
+    expect(alertDialog).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
   });
 });

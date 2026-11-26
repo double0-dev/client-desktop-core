@@ -389,3 +389,112 @@ describe.skipIf(process.platform === 'win32')(
     });
   },
 );
+
+describe.skipIf(process.platform === 'win32')('a terminal main starts with no window', () => {
+  const DEV = `commands:${SESSION}:dev`;
+
+  it('starts it ownerless, lists it for the session, and the first view to create it adopts it with its screen', async () => {
+    vi.resetModules();
+    onHandlers.clear();
+    invokeHandlers.clear();
+    sender.send.mockClear();
+    const script = scriptedBackend([]);
+    const terminal = await import('./terminal');
+    terminal.registerTerminalIpc(script.backend);
+    script.open();
+    expect(
+      await terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp', initialCommand: 'pnpm test' }),
+    ).toBe('started');
+    expect(script.spawned.map((r) => r.id)).toEqual([DEV]);
+    // Nobody was told anything: no window owns it.
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(terminal.terminalOwner(DEV)).toBeNull();
+    // Started again while it runs: refused, nothing spawns twice.
+    expect(await terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' })).toBe('running');
+    expect(script.spawned).toHaveLength(1);
+    // The session's bottom panel finds it and its view adopts it with a replay.
+    expect(
+      await invokeHandlers.get('terminal:sessionCommandIds')!(trusted, { sessionId: SESSION }),
+    ).toEqual(['dev']);
+    onHandlers.get('terminal:create')!(trusted, { id: DEV, cwd: '/tmp' });
+    await vi.waitFor(() => expect(script.adopted).toEqual([DEV]));
+    expect(script.spawned).toHaveLength(1);
+    expect(terminal.isTerminalOwnedBy(DEV, sender.id)).toBe(true);
+    expect(sender.send).toHaveBeenCalledWith('terminal:data', {
+      id: DEV,
+      data: `screen of ${DEV}`,
+      replaySize: { cols: 100, rows: 30 },
+    });
+  });
+
+  it('never starts an id that names no session, and hands one still starting to the view that asked', async () => {
+    vi.resetModules();
+    onHandlers.clear();
+    invokeHandlers.clear();
+    sender.send.mockClear();
+    const script = scriptedBackend([]);
+    const terminal = await import('./terminal');
+    terminal.registerTerminalIpc(script.backend);
+    script.open();
+    expect(await terminal.startUnownedTerminal({ id: 'a-plus-tab', cwd: '/tmp' })).toBe('refused');
+    expect(script.spawned).toEqual([]);
+    // A view creates the id while main's start is still checking the folder:
+    // it takes the terminal over once it lands, with its screen.
+    const started = terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' });
+    onHandlers.get('terminal:create')!(trusted, { id: DEV, cwd: '/tmp', cols: 90, rows: 20 });
+    // A second start while the first checks the folder: "starting", not "did not start".
+    expect(await terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' })).toBe('starting');
+    expect(await started).toBe('started');
+    await vi.waitFor(() => expect(script.adopted).toEqual([DEV]));
+    expect(script.spawned).toHaveLength(1);
+    expect(script.spawned[0]).toMatchObject({ cols: 90, rows: 20 });
+    expect(terminal.isTerminalOwnedBy(DEV, sender.id)).toBe(true);
+  });
+
+  it('tells a view that asked for it when it never started, and when its spawn failed after the view took it', async () => {
+    vi.resetModules();
+    onHandlers.clear();
+    invokeHandlers.clear();
+    sender.send.mockClear();
+    const script = scriptedBackend([]);
+    let answer = false;
+    script.backend.spawn = async (req) => {
+      script.spawned.push(req);
+      return answer;
+    };
+    const terminal = await import('./terminal');
+    terminal.registerTerminalIpc(script.backend);
+    script.open();
+    const started = terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' });
+    onHandlers.get('terminal:create')!(trusted, { id: DEV, cwd: '/tmp' });
+    expect(await started).toBe('refused');
+    expect(sender.send).toHaveBeenCalledWith('terminal:exit', { id: DEV, exitCode: -1 });
+    // A view that let go of the id hears nothing more.
+    sender.send.mockClear();
+    answer = true;
+    const again = terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' });
+    onHandlers.get('terminal:create')!(trusted, { id: DEV, cwd: '/tmp' });
+    onHandlers.get('terminal:dispose')!(trusted, { id: DEV });
+    expect(await again).toBe('started');
+    expect(script.adopted).toEqual([]);
+    expect(terminal.terminalOwner(DEV)).toBeNull();
+  });
+
+  it("ends the session's shells no window owns, and leaves a window's own", async () => {
+    vi.resetModules();
+    onHandlers.clear();
+    invokeHandlers.clear();
+    sender.send.mockClear();
+    const script = scriptedBackend([]);
+    const terminal = await import('./terminal');
+    terminal.registerTerminalIpc(script.backend);
+    script.open();
+    const OWNED = `commands:${SESSION}:lint`;
+    expect(await terminal.startUnownedTerminal({ id: DEV, cwd: '/tmp' })).toBe('started');
+    onHandlers.get('terminal:create')!(trusted, { id: OWNED, cwd: '/tmp' });
+    await vi.waitFor(() => expect(script.spawned.map((r) => r.id)).toContain(OWNED));
+    expect(terminal.endUnownedSessionShells(SESSION)).toEqual([DEV]);
+    expect(script.killed).toEqual([DEV]);
+    expect(terminal.liveTerminalIds()).toEqual([OWNED]);
+  });
+});

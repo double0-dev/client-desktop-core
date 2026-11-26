@@ -534,14 +534,35 @@ async function adopt(m: Routed, id: string, sender: WebContents): Promise<void> 
     .catch(() => {});
 }
 
-async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<void> {
+/**
+ * Windows that created an id while main was starting it with no owner
+ * (`startUnownedTerminal`): the first one adopts it once the spawn lands -
+ * its create found the spawn in flight and could not wait for it.
+ */
+const wantedUnowned = new Map<string, WebContents>();
+
+/**
+ * Create (or adopt) terminal `opts.id` for `sender`'s view - or, with no
+ * sender, start it with no owner (`startUnownedTerminal`): the first window
+ * whose view creates the id adopts it with a replay, as one found live in
+ * the daemon at startup.
+ */
+async function createOrAdopt(sender: WebContents | null, opts: SpawnOptions): Promise<void> {
+  const creator = sender ? sender.id : NO_OWNER;
+  const senderGone = (): boolean => !!sender && sender.isDestroyed();
+  const refuse = (): void => {
+    if (sender && !sender.isDestroyed())
+      sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+  };
   // A remote project added a moment ago: its root is still being read, and
   // resolved now its folder would read as LOCAL - a laptop shell for a host
   // tab. Only while a read is in flight; otherwise this stays synchronous.
   const rootsLoading = hostRootsPending();
   if (rootsLoading) await rootsLoading.catch(() => undefined);
   const existing = terminals.get(opts.id);
-  if (existing) {
+  // An unowned start never touches a terminal that runs already.
+  if (existing && !sender) return;
+  if (existing && sender) {
     if (existing.pendingOwnerWcId === sender.id) {
       // The window this terminal was routed to (tear-off / merge) is adopting it:
       // rebind + replay so its fresh xterm shows the current screen, take
@@ -566,11 +587,20 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
   }
 
   if (creating.has(opts.id)) {
+    if (!sender) return;
     // A spawn for this id is already in flight (typically the session's eager
     // launch spawn, with the workspace's own create landing right behind it).
     // There's no PTY to adopt yet, but this call carries the view's REAL grid -
     // keep it, or the shell would come up on the default 80×24 and stay there
     // (see pendingSizes).
+    if (creating.get(opts.id) === NO_OWNER) {
+      // Main's own start: this view takes it over once it lands.
+      if (!wantedUnowned.has(opts.id)) wantedUnowned.set(opts.id, sender);
+      const { cols, rows } = opts;
+      if (typeof cols === 'number' && typeof rows === 'number' && cols > 0 && rows > 0)
+        pendingSizes.set(opts.id, { cols, rows });
+      return;
+    }
     rememberPendingSize(opts.id, sender.id, opts.cols, opts.rows);
     return;
   }
@@ -581,20 +611,20 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
   // A host sign-in id with no sign-in flow in this build (a private plan › M7)
   // is refused, never started as a local shell.
   if (!signInFlow() && opts.id.startsWith('host-signin:')) {
-    if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    refuse();
     return;
   }
   // Pro work not entitled now: refused like a sign-in this build cannot run.
   // Only a NEW terminal - one already running is adopted above.
   const feature = terminalFeature(opts.id);
   if (feature && !featureEntitled(feature)) {
-    if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    refuse();
     return;
   }
   const signIn = parseSignIn(opts.id);
   if (signIn) {
     if (!signInHostKnown(signIn.hostId)) {
-      if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+      refuse();
       return;
     }
     const command = signInFlow()?.startCommand(signIn.kind) ?? null;
@@ -620,10 +650,10 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
   const sid = sessionHostResolver ? sessionIdOfPty(opts.id) : null;
   const lookup = sid && sessionHostResolver ? sessionHostResolver(sid) : null;
   if (lookup) {
-    creating.set(opts.id, sender.id);
+    creating.set(opts.id, creator);
     const sessionHost = await lookup.catch(() => null);
     // A dispose meanwhile cancelled the spawn (its ticket is gone).
-    if (creating.get(opts.id) !== sender.id) {
+    if (creating.get(opts.id) !== creator) {
       if (!creating.has(opts.id)) pendingSizes.delete(opts.id);
       return;
     }
@@ -632,18 +662,18 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
       console.warn(
         `terminal:create for ${opts.id} refused: its session runs on ${sessionHost}, the folder is not there`,
       );
-      if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+      refuse();
       return;
     }
-    if (terminals.has(opts.id) || sender.isDestroyed()) return;
+    if (terminals.has(opts.id) || senderGone()) return;
   }
-  creating.set(opts.id, sender.id);
+  creating.set(opts.id, creator);
   const cwd = await materializerOf().resolveCwd(opts.cwd);
   // The await yielded: a dispose or window close may have cancelled the spawn
   // (claim ticket gone), or the sender itself may have died meanwhile.
-  const cancelled = creating.get(opts.id) !== sender.id;
+  const cancelled = creating.get(opts.id) !== creator;
   if (!cancelled) creating.delete(opts.id);
-  if (cancelled || sender.isDestroyed() || terminals.has(opts.id)) {
+  if (cancelled || senderGone() || terminals.has(opts.id)) {
     // Nothing will consume a size recorded for this id - unless the ticket was
     // taken over by a NEWER spawn, whose own pending size this must not eat.
     if (!creating.has(opts.id)) pendingSizes.delete(opts.id);
@@ -679,13 +709,75 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
   const spawned = await backendOf().spawn(request);
   if (spawned === 'existing') {
     // The shell lived on in a daemon: show what it has instead of a new one.
-    if (terminals.get(opts.id) === m) await adopt(m, opts.id, sender);
+    if (terminals.get(opts.id) === m) {
+      if (sender) await adopt(m, opts.id, sender);
+      else await handOverUnowned(opts.id, m);
+    }
     return;
   }
   if (!spawned) {
+    // A view may have adopted the record while it spawned (main's own start
+    // has no sender): it hears the exit too.
+    const adopter = targetOf(m);
     if (terminals.get(opts.id) === m) terminals.delete(opts.id);
-    if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    if (adopter && adopter !== sender) adopter.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    refuse();
+    return;
   }
+  if (!sender && terminals.get(opts.id) === m) await handOverUnowned(opts.id, m);
+}
+
+/** A view created an unowned terminal's id while it was starting: it adopts it now. */
+async function handOverUnowned(id: string, m: Routed): Promise<void> {
+  const win = wantedUnowned.get(id);
+  wantedUnowned.delete(id);
+  if (win && !win.isDestroyed() && targetGone(m) && m.pendingOwnerWcId == null)
+    await adopt(m, id, win);
+}
+
+/**
+ * Start a terminal no window owns - a terminal main starts with no window
+ * showing its session: the first window whose view creates the id adopts
+ * it with a replay - the same path as a terminal found live in the daemon at
+ * startup - and `terminal:sessionCommandIds` lists it for a session's shells.
+ * Only ids that name a session (`conversation:` / `setup:` / `commands:`),
+ * never one that runs or is being started already; every other check a
+ * window's create gets (entitlement, the session's host) applies. Says
+ * whether it `started`, was `running` or `starting` already, or was
+ * `refused`. Call it once `terminalsReady()` resolved: a terminal the daemon
+ * still holds is known only then. A host's shell parks until its host
+ * answers - check the host is online before asking for one.
+ */
+export async function startUnownedTerminal(
+  opts: SpawnOptions,
+): Promise<'started' | 'running' | 'starting' | 'refused'> {
+  if (!sessionIdOfPty(opts.id)) return 'refused';
+  if (terminals.has(opts.id)) return 'running';
+  if (creating.has(opts.id)) return 'starting';
+  await createOrAdopt(null, opts);
+  if (terminals.has(opts.id)) return 'started';
+  // It did not start: a view that asked for it meanwhile hears so.
+  const win = wantedUnowned.get(opts.id);
+  wantedUnowned.delete(opts.id);
+  if (win && !win.isDestroyed()) win.send('terminal:exit', { id: opts.id, exitCode: -1 });
+  return 'refused';
+}
+
+/**
+ * End a session's shells that no window owns - ones main started itself
+ * (`startUnownedTerminal`) and no view adopted - when the session is
+ * deleted or archived: nobody would ever close them otherwise. A shell a
+ * window owns, or one routed to a window, is the window's to close.
+ */
+export function endUnownedSessionShells(sessionId: string): string[] {
+  const prefix = sessionShellPrefix(sessionId);
+  const ended: string[] = [];
+  for (const [id, m] of [...terminals]) {
+    if (!id.startsWith(prefix) || m.ownerWcId !== NO_OWNER || m.pendingOwnerWcId != null) continue;
+    disposeTerminal(id);
+    ended.push(id);
+  }
+  return ended;
 }
 
 /**
@@ -697,7 +789,7 @@ async function createOrAdopt(sender: WebContents, opts: SpawnOptions): Promise<v
  * host answers or the tab closes.
  */
 async function createRemote(
-  sender: WebContents,
+  sender: WebContents | null,
   opts: SpawnOptions,
   hostId: string,
   how: { plain?: boolean } = {},
@@ -707,7 +799,8 @@ async function createRemote(
     // No remote hosts in this build (a private plan › M7): never a local spawn
     // for a host's terminal - it ends at once.
     pendingSizes.delete(opts.id);
-    if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    if (sender && !sender.isDestroyed())
+      sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
     return;
   }
   const pending = pendingSizes.get(opts.id);
@@ -737,12 +830,16 @@ async function createRemote(
   // Closed while it waited for its host: nothing left to tell.
   if (terminals.get(opts.id) !== m) return;
   if (spawned === 'existing') {
-    await adopt(m, opts.id, sender);
+    if (sender) await adopt(m, opts.id, sender);
+    else await handOverUnowned(opts.id, m);
     return;
   }
   if (!spawned) {
+    const adopter = targetOf(m);
     terminals.delete(opts.id);
-    if (!sender.isDestroyed()) sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    if (adopter && adopter !== sender) adopter.send('terminal:exit', { id: opts.id, exitCode: -1 });
+    if (sender && !sender.isDestroyed())
+      sender.send('terminal:exit', { id: opts.id, exitCode: -1 });
   }
 }
 
@@ -1384,6 +1481,8 @@ export function registerTerminalIpc(
       if (!isTrustedSender(event)) return;
       const id = payload?.id;
       if (typeof id !== 'string') return;
+      // A view that asked for a shell main is starting no longer wants it.
+      if (wantedUnowned.get(id) === event.sender) wantedUnowned.delete(id);
       // A dispose racing an in-flight spawn cancels it (see createOrAdopt).
       if (creating.get(id) === event.sender.id) {
         creating.delete(id);
