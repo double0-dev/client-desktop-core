@@ -3,6 +3,7 @@ import { PackageX } from 'lucide-react';
 import { EmptyState } from '@renderer/components/ui/empty-state';
 import { allTabs, paneOf, type NodeId, type WorkspaceLayout } from '@renderer/lib/workspace/layout';
 import { rendersTabKind } from '@renderer/lib/workspace/tab-kinds';
+import { rendererExtension } from '@renderer/lib/extension/registry';
 import type { PaneRect } from '@renderer/lib/workspace/use-pane-rects';
 
 /**
@@ -33,6 +34,8 @@ export const UnavailableTabLayer = memo(function UnavailableTabLayer({
         const isActiveInPane = !!pane && pane.type === 'pane' && pane.activeTabId === tab.id;
         const rect = paneId ? rects.get(paneId) : undefined;
         if (!rect || !isActiveInPane) return null;
+        // The extension's own words when it knows why (a tool turned off).
+        const note = rendererExtension().unavailableTab?.(tab.kind);
         return (
           <div
             key={tab.id}
@@ -43,8 +46,11 @@ export const UnavailableTabLayer = memo(function UnavailableTabLayer({
           >
             <EmptyState
               icon={PackageX}
-              title="Not available in this build"
-              description="This tab was opened in another build of double0. You can close it here."
+              title={note?.title ?? 'Not available in this build'}
+              description={
+                note?.description ??
+                'This tab was opened in another build of double0. You can close it here.'
+              }
             />
           </div>
         );

@@ -45,6 +45,11 @@ import {
   pruneExplorerOpen,
   setExplorerOpenFor,
 } from '@renderer/lib/workspace/explorer-open';
+import {
+  BOTTOM_PANEL_PROJECTS_KEY,
+  decodeBottomPanelOpen,
+  setBottomPanelOpenFor,
+} from '@renderer/lib/workspace/bottom-panel-open';
 import { setupPtyId } from '@renderer/lib/session/setup';
 import { disposePooledTerminal } from '@renderer/lib/terminal/pool';
 import { usePersistedFlags, usePersistedState } from '@renderer/lib/use-persisted-state';
@@ -84,7 +89,7 @@ const DOCK_PANELS_KEY = windowChromeKey('double0-workspace-dock-panels');
 const DOCK_WIDTH_KEY = windowChromeKey('double0-workspace-dock-width');
 /** Each extension rail tool's open flag (one exclusive overlay at a time). */
 const dockToolKey = (id: string): string => windowChromeKey(dockToolStorageKey(id));
-const BOTTOM_PANEL_OPEN_KEY = windowChromeKey('double0-workspace-commands-open');
+const BOTTOM_PANEL_OPEN_KEY = windowChromeKey(BOTTOM_PANEL_PROJECTS_KEY);
 
 /**
  * How many sessions may stay fully mounted (xterms + scrollback, observers,
@@ -206,17 +211,28 @@ export function WorkspaceHost({ user }: { user: WorkspaceUser }) {
   );
 
   // The bottom panel - a full-width panel (the extension's) docked at the
-  // bottom (below the content, status bar underneath). Shared across sessions +
-  // persisted, toggled from the rail's play button and ⌘8. Independent of the
-  // left dock/Changes overlay, so it can sit under either.
-  const [bottomPanelStored, setCommandsOpen] = usePersistedState<boolean>(
+  // bottom (below the content, status bar underneath). Remembered PER PROJECT
+  // (every session of a project shares it), toggled from the rail's play
+  // button and ⌘8. Independent of the left dock/Changes overlay, so it can sit
+  // under either. The toggle acts on the project on screen, read through a ref
+  // (`viewProjectId` is computed further down) so its identity stays stable.
+  const [bottomPanelProjects, setBottomPanelProjects] = usePersistedState<string[]>(
     BOTTOM_PANEL_OPEN_KEY,
-    (raw) => raw === '1',
-    (open) => (open ? '1' : '0'),
+    decodeBottomPanelOpen,
+    (ids) => JSON.stringify(ids),
   );
   // The dock is Pro (a private plan › M1): a stored "open" counts only where it exists.
-  const bottomPanelOpen = bottomPanelStored && rendererExtension().bottomPanel !== undefined;
-  const toggleBottomPanel = useCallback(() => setCommandsOpen((v) => !v), [setCommandsOpen]);
+  const hasBottomPanel = rendererExtension().bottomPanel !== undefined;
+  const bottomPanelOpenFor = (projectId: string | null | undefined): boolean =>
+    hasBottomPanel && projectId != null && bottomPanelProjects.includes(projectId);
+  const viewProjectIdRef = useRef<string | null>(null);
+  const toggleBottomPanel = useCallback(() => {
+    const projectId = viewProjectIdRef.current;
+    if (!projectId) return;
+    setBottomPanelProjects((prev) =>
+      setBottomPanelOpenFor(prev, projectId, !prev.includes(projectId)),
+    );
+  }, [setBottomPanelProjects]);
 
   // Which of the extension's tools exist for the project on screen. Computed
   // further down (it needs the visible project, which needs the live session
@@ -547,6 +563,7 @@ export function WorkspaceHost({ user }: { user: WorkspaceUser }) {
   // It decides which of the extension's tools exist here.
   const viewProjectId =
     emptyProjectId ?? liveSessions.find((s) => s.id === activeSessionId)?.projectId ?? null;
+  viewProjectIdRef.current = viewProjectId;
   const useRailToolAvailability = railToolAvailabilityHook();
   const availability = useRailToolAvailability(viewProjectId);
   // What `toggleDock` (declared above) consults before honouring a tool's
@@ -794,7 +811,7 @@ export function WorkspaceHost({ user }: { user: WorkspaceUser }) {
             dockPanels={dockPanels}
             openOverlay={openOverlay}
             onToggleDock={toggleDock}
-            bottomPanelOpen={bottomPanelOpen}
+            bottomPanelOpen={bottomPanelOpenFor(liveSessions.find((s) => s.id === id)?.projectId)}
             onToggleBottomPanel={toggleBottomPanel}
             dockWidth={dockWidth}
             onDockWidthChange={setDockWidth}
@@ -834,7 +851,7 @@ export function WorkspaceHost({ user }: { user: WorkspaceUser }) {
           dockPanels={dockPanels}
           openOverlay={openOverlay}
           onToggleDock={toggleDock}
-          bottomPanelOpen={bottomPanelOpen}
+          bottomPanelOpen={bottomPanelOpenFor(emptyProjectId)}
           onToggleBottomPanel={toggleBottomPanel}
           dockWidth={dockWidth}
           onDockWidthChange={setDockWidth}
@@ -858,7 +875,7 @@ export function WorkspaceHost({ user }: { user: WorkspaceUser }) {
           dockPanels={dockPanels}
           openOverlay={openOverlay}
           onToggleDock={toggleDock}
-          bottomPanelOpen={bottomPanelOpen}
+          bottomPanelOpen={false}
           onToggleBottomPanel={toggleBottomPanel}
           dockWidth={dockWidth}
           onDockWidthChange={setDockWidth}

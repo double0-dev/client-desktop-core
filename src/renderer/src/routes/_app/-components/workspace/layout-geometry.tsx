@@ -177,6 +177,36 @@ export function LayoutGeometry({
                         ...(o?.split ? { split: 'right' as const, newTab: true } : {}),
                       })
               }
+              onAddExtensionTab={
+                rendererExtension().tabKinds?.length
+                  ? (kind, o) => {
+                      const k = rendererExtension().tabKinds?.find((t) => t.kind === kind);
+                      if (!k) return;
+                      const tab = { id: crypto.randomUUID(), kind: k.kind, title: k.label };
+                      if (o?.split) {
+                        // Beside this pane, like a page opened to the right.
+                        dispatch({
+                          type: 'splitNewTerminal',
+                          paneId: node.id,
+                          edge: 'right',
+                          tab,
+                          newPaneId: crypto.randomUUID(),
+                          splitId: crypto.randomUUID(),
+                        });
+                        return;
+                      }
+                      // From the "+" menu: right of the tab you are on.
+                      const pane = layout.nodes[node.id];
+                      const at = pane?.type === 'pane' ? pane.tabs.indexOf(pane.activeTabId) : -1;
+                      dispatch({
+                        type: 'addTab',
+                        paneId: node.id,
+                        tab,
+                        index: at >= 0 ? at + 1 : undefined,
+                      });
+                    }
+                  : undefined
+              }
               servers={servers}
               drag={
                 stripDrag && {

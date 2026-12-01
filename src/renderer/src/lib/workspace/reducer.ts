@@ -7,6 +7,7 @@ import {
   setActiveTab,
   showTab,
   setPageTab,
+  setTabTitle,
   setEditorTabPath,
   setTabView,
   splitPane,
@@ -56,7 +57,9 @@ export type WorkspaceAction =
   | { type: 'resize'; splitId: NodeId; sizes: number[] }
   | { type: 'syncConversation'; title: string; startupCommand?: string }
   | { type: 'setTabView'; tabId: TabId; view: string | null }
-  | { type: 'setPageTab'; tabId: TabId; url?: string; title?: string };
+  | { type: 'setPageTab'; tabId: TabId; url?: string; title?: string }
+  /** Name an extension tab kind's tab (layout.ts › setTabTitle). */
+  | { type: 'setTabTitle'; tabId: TabId; title: string };
 
 export function workspaceReducer(state: WorkspaceLayout, action: WorkspaceAction): WorkspaceLayout {
   switch (action.type) {
@@ -96,6 +99,8 @@ export function workspaceReducer(state: WorkspaceLayout, action: WorkspaceAction
       return setTabView(state, action.tabId, action.view);
     case 'setPageTab':
       return setPageTab(state, action.tabId, { url: action.url, title: action.title });
+    case 'setTabTitle':
+      return setTabTitle(state, action.tabId, action.title);
     default:
       return state;
   }

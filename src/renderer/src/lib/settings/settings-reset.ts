@@ -47,7 +47,6 @@ export const SETTINGS_STORAGE_KEYS = [
   'double0-workspace-dock-panels',
   'double0-workspace-dock-width',
   'double0-workspace-explorer-width',
-  'double0-workspace-commands-open',
   'double0-workspace-vertical-tabs',
   'double0-sidebar-archived-open',
   'double0-session-changes-width',

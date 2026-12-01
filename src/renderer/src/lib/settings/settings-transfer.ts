@@ -128,9 +128,10 @@ const workspaceShape = {
   // The per-session changes drawer's width (px) - shared across sessions, like
   // the sidebars above. Optional (absent in older exports → keep current).
   changesDrawerWidth: z.number().optional(),
-  // Optional (absent in older exports → keep current): the bottom panel's
-  // open state and the session sidebar's Archived group.
-  commandsOpen: z.boolean().optional(),
+  // Optional (absent in older exports → keep current): the session sidebar's
+  // Archived group. No commandsOpen: the bottom panel is remembered per
+  // project now (lib/workspace/bottom-panel-open.ts, machine-local) - an
+  // older export's window-wide flag is stripped on validate.
   archivedOpen: z.boolean().optional(),
   // Torn-off session windows keep their own sidebar widths (px), separate
   // from the main window's dockWidth/explorerWidth above.
@@ -286,7 +287,6 @@ const KEYS = {
   dockPanels: 'double0-workspace-dock-panels',
   dockWidth: 'double0-workspace-dock-width',
   explorerWidth: 'double0-workspace-explorer-width',
-  commandsOpen: 'double0-workspace-commands-open',
   archivedOpen: 'double0-sidebar-archived-open',
   detachedDockWidth: 'double0-detached-dock-width',
   detachedExplorerWidth: 'double0-detached-explorer-width',
@@ -341,7 +341,6 @@ export function collectAppSettings(): AppSettingsDoc {
       ),
       dockWidth: decodeDockWidth(read(KEYS.dockWidth)),
       explorerWidth: decodeExplorerWidth(read(KEYS.explorerWidth)),
-      commandsOpen: read(KEYS.commandsOpen) === '1',
       archivedOpen: read(KEYS.archivedOpen) !== '0',
       // Same decode as the main window's widths (defaults + clamps match the
       // detached-window component's).
@@ -411,9 +410,6 @@ export function applyAppSettings(doc: AppSettingsDoc): void {
     }
     window.localStorage.setItem(KEYS.dockWidth, String(doc.workspace.dockWidth));
     window.localStorage.setItem(KEYS.explorerWidth, String(doc.workspace.explorerWidth));
-    if (doc.workspace.commandsOpen !== undefined) {
-      window.localStorage.setItem(KEYS.commandsOpen, doc.workspace.commandsOpen ? '1' : '0');
-    }
     if (doc.workspace.archivedOpen !== undefined) {
       window.localStorage.setItem(KEYS.archivedOpen, doc.workspace.archivedOpen ? '1' : '0');
     }

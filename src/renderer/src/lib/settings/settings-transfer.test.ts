@@ -103,7 +103,10 @@ const MACHINE_LOCAL_KEYS: Record<string, string> = {
   'double0-project-dock-panels':
     'a project window’s open dock panels - per-window-kind layout memory',
   'double0-project-dock-width': 'a project window’s dock width - per-window-kind layout memory',
-  'double0-project-commands-open': 'a project window’s bottom panel - per-window-kind view state',
+  'double0-workspace-bottom-panel-projects':
+    'which projects have the bottom panel open - view memory keyed by this machine’s project ids',
+  'double0-project-bottom-panel-projects':
+    'a project window’s bottom panel open state - per-window-kind view state',
   'double0-project-explorer-width':
     'a project window’s explorer width - per-window-kind layout memory',
   'double0-project-session-changes-width':
@@ -228,19 +231,26 @@ describe('validateAppSettings', () => {
     expect(result.doc?.workspace).not.toHaveProperty('projectRailCollapsed');
   });
 
-  it('round-trips the Commands-dock open state + archived workspace settings', () => {
-    const withDock = {
+  it('round-trips the archived workspace setting', () => {
+    const withArchived = {
       ...VALID_SETTINGS,
-      workspace: {
-        ...VALID_SETTINGS.workspace,
-        commandsOpen: true,
-        archivedOpen: false,
-      },
+      workspace: { ...VALID_SETTINGS.workspace, archivedOpen: false },
     };
-    const result = validateAppSettings(withDock);
+    const result = validateAppSettings(withArchived);
     expect(result.errors).toBeUndefined();
-    expect(result.doc?.workspace.commandsOpen).toBe(true);
     expect(result.doc?.workspace.archivedOpen).toBe(false);
+  });
+
+  it("accepts an older export's window-wide bottom panel flag and drops it", () => {
+    // The bottom panel is remembered per project now (machine-local); an
+    // import must neither fail on the old flag nor carry it.
+    const older = {
+      ...VALID_SETTINGS,
+      workspace: { ...VALID_SETTINGS.workspace, commandsOpen: true },
+    };
+    const result = validateAppSettings(older);
+    expect(result.errors).toBeUndefined();
+    expect(result.doc?.workspace).not.toHaveProperty('commandsOpen');
   });
 
   it('round-trips the terminal scrollback and keeps it optional', () => {
@@ -493,7 +503,6 @@ describe('applyAppSettings → collectAppSettings round-trip', () => {
       dockWidth: 320,
       explorerWidth: 300,
       gadgetOpen: true,
-      commandsOpen: true,
       archivedOpen: false,
     },
   };

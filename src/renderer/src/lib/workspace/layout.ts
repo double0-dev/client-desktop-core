@@ -17,7 +17,7 @@
  * (spawn on add, kill on close) are the caller's job, not the model's.
  */
 
-import { isPageTabKind, rendersTabKind } from '@renderer/lib/workspace/tab-kinds';
+import { extensionTabKind, isPageTabKind, rendersTabKind } from '@renderer/lib/workspace/tab-kinds';
 
 export type TabId = string;
 export type NodeId = string;
@@ -950,6 +950,20 @@ export function setPageTab(
   const title = patch.title?.trim() ? patch.title.trim().slice(0, 120) : tab.title;
   if (url === tab.url && title === tab.title) return layout;
   return { ...layout, tabs: { ...layout.tabs, [tabId]: { ...tab, url, title } } };
+}
+
+/**
+ * Name an extension tab kind's tab (`RendererExtension.tabKinds`): what it
+ * shows - the layer knows, the layout keeps the title. Shell, editor and page
+ * tabs name themselves (their titles follow the shell, the file, the page) and
+ * are left as they are; an empty title keeps the old one.
+ */
+export function setTabTitle(layout: WorkspaceLayout, tabId: TabId, title: string): WorkspaceLayout {
+  const tab = layout.tabs[tabId];
+  if (!tab || !extensionTabKind(tab.kind)) return layout;
+  const next = title.trim().slice(0, 120);
+  if (!next || next === tab.title) return layout;
+  return { ...layout, tabs: { ...layout.tabs, [tabId]: { ...tab, title: next } } };
 }
 
 /** Whether a tab can be shown in an extension's view over its agent: it runs a shell. */

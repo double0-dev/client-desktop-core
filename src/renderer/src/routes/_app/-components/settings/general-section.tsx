@@ -68,6 +68,7 @@ export function GeneralSettingsSection() {
   // The extension's update rows, if any.
   const UpdatesRows = rendererExtension().updates?.SettingsRows;
   const GeneralRows = rendererExtension().generalRows ?? [];
+  const WorkspaceRows = rendererExtension().workspaceRows ?? [];
   const appFont = appFontSettings.useValue();
   const explorerFont = explorerFontSettings.useValue();
   const verticalTabs = useVerticalTabs();
@@ -217,6 +218,12 @@ export function GeneralSettingsSection() {
         />
         <LiveMotionRow />
         <HoverScrollRow />
+        {/* The extension's workspace rows (which of its tabs a window offers). */}
+        {WorkspaceRows.map((Row, i) => (
+          <SlotBoundary key={i} name="workspace-row">
+            <Row />
+          </SlotBoundary>
+        ))}
       </section>
 
       <div className="h-px w-full bg-border" />

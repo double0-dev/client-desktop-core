@@ -23,6 +23,7 @@
 // `--core` checks the open-source build's packages instead (double0 Core,
 // electron-builder.core.yml): the same modules and repo-only rules, and no
 // host runtime at all - that build has none to push.
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -292,6 +293,28 @@ export function unpackedRemoteDir(archive) {
   return `${archive}.unpacked/out/main/remote`;
 }
 
+/**
+ * The files an extension ships unpacked beside main (`asarUnpack:
+ * out/main/device/**`; its build writes `files.json` there: every file it
+ * copied, by path, with its sha256). Returns what is wrong, [] when the
+ * manifest is there and every file in it is present and unchanged.
+ */
+export function extensionFilesProblems(dir, read = (p) => readFileSync(p)) {
+  const manifestPath = join(dir, 'files.json');
+  if (!existsSync(manifestPath)) return ['missing files.json'];
+  const { files } = JSON.parse(read(manifestPath).toString('utf8'));
+  const entries = Object.entries(files ?? {});
+  if (entries.length === 0) return ['files.json lists no files'];
+  const problems = [];
+  for (const [rel, sha256] of entries) {
+    const file = join(dir, rel);
+    if (!existsSync(file)) problems.push(`missing ${rel}`);
+    else if (createHash('sha256').update(read(file)).digest('hex') !== sha256)
+      problems.push(`${rel} does not match its sha256`);
+  }
+  return problems;
+}
+
 function findAsars(dir) {
   const out = [];
   const walk = (d) => {
@@ -389,12 +412,23 @@ export function main(argv = process.argv.slice(2), rootDir = process.cwd()) {
       }
     }
     const remote = unpackedRemoteDir(archive);
+    const extensionFiles = `${archive}.unpacked/out/main/device`;
     if (core) {
       if (existsSync(remote)) {
         failed = true;
         console.error(`✖ ${archive}: the open-source build ships a host runtime (${remote})`);
       }
+      if (existsSync(extensionFiles)) {
+        failed = true;
+        console.error(
+          `✖ ${archive}: the open-source build ships extension files (${extensionFiles})`,
+        );
+      }
       continue;
+    }
+    for (const problem of extensionFilesProblems(extensionFiles)) {
+      failed = true;
+      console.error(`✖ ${archive}: ${extensionFiles}: ${problem}`);
     }
     const runtime = spawnSync(
       process.execPath,

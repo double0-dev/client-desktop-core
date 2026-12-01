@@ -1,3 +1,4 @@
+import { extensionTabKind } from '@renderer/lib/workspace/tab-kinds';
 import { Fragment, useContext, useRef, useState, type ReactNode } from 'react';
 import {
   CopyX,
@@ -217,6 +218,8 @@ export function VerticalTabsPanel({ cwd }: { cwd: string | null }) {
           >
             {isEditor ? (
               <FileCode className="size-3.5 shrink-0 text-[#60a5fa]" />
+            ) : extensionTabKind(tab.kind) ? (
+              <ExtensionKindIcon kind={tab.kind} />
             ) : isPageTab(tab) ? (
               <Globe className="size-3.5 shrink-0" />
             ) : isPrimaryViewTab(tab) ? (
@@ -388,4 +391,10 @@ export function VerticalTabsPanel({ cwd }: { cwd: string | null }) {
 function PrimaryViewIcon({ className }: { className?: string }) {
   const Icon = rendererExtension().sessionView?.Icon ?? MessagesSquare;
   return <Icon className={className} />;
+}
+
+/** The icon of an extension's tab kind (tab-kinds.ts › extensionTabKind). */
+function ExtensionKindIcon({ kind }: { kind: string }) {
+  const Icon = extensionTabKind(kind)?.icon;
+  return Icon ? <Icon className="size-3.5 shrink-0" /> : null;
 }

@@ -24,3 +24,4 @@ export function noticesProblems(
 ): string[];
 export function platformLicenseDirs(archive: string): string[];
 export function main(argv?: string[], rootDir?: string): number;
+export function extensionFilesProblems(dir: string, read?: (p: string) => Buffer): string[];

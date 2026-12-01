@@ -195,6 +195,21 @@ export type BrowserLayerProps = {
   onActivatePane: (paneId: NodeId) => void;
 };
 
+/**
+ * A tab kind an extension brings beside its page and view tabs: the stored
+ * `kind` (never renamed once shipped), how the "+" menu and the tab lists
+ * show it, and the layer that draws every tab of the kind over its pane - the
+ * same props as the page layer's. Core renders its tabs and nothing else:
+ * the tab holds no shell, no file and no URL.
+ */
+export type ExtensionTabKind = {
+  kind: string;
+  /** The "+" menu row and a new tab's title. */
+  label: string;
+  icon: LucideIcon;
+  Layer: ComponentType<BrowserLayerProps>;
+};
+
 /** A browser device preset (the palette's Device actions). */
 export type BrowserDevice = {
   id: string;
@@ -446,6 +461,14 @@ export type RendererExtension = {
   settingsSections?: readonly ProSettingsSection[];
   git?: GitSlot;
   browser?: BrowserSlot;
+  /** More tab kinds, each with its own layer (ExtensionTabKind). */
+  tabKinds?: readonly ExtensionTabKind[];
+  /**
+   * The placeholder's words for a saved tab of a kind this window does not
+   * render, when the extension knows why (a tool the user turned off);
+   * undefined = core's "Not available in this build".
+   */
+  unavailableTab?: (kind: string) => { title: string; description: string } | undefined;
   sessionView?: SessionViewSlot;
   hosts?: HostsSlot;
   dataTransfer?: DataTransferSlot;
@@ -456,6 +479,8 @@ export type RendererExtension = {
   settingsStorageKeys?: readonly string[];
   /** Rows it adds to Settings › General, after the updates rows. */
   generalRows?: readonly ComponentType[];
+  /** Rows it adds to Settings › General › Workspace, after core's own. */
+  workspaceRows?: readonly ComponentType[];
   /** Items at the right end of a session's status bar, after the Inputs list. */
   statusBarItems?: readonly ComponentType<StatusBarItemProps>[];
   alerts?: AlertsSlot;

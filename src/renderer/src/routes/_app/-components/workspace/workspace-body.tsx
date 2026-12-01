@@ -85,6 +85,7 @@ export function WorkspaceBody({
   const BrowserLayer = rendererExtension().browser?.Layer;
   const viewSlot = rendererExtension().sessionView;
   const ViewLayer = viewSlot?.Layer;
+  const extraKinds = rendererExtension().tabKinds ?? [];
   const { layout, dispatch } = useWorkspaceLayout();
 
   // Seeing is clearing: a tab's finished-unseen wash (terminal/busy) drops the
@@ -280,6 +281,20 @@ export function WorkspaceBody({
           />
         </SlotBoundary>
       )}
+      {/* An extension's other tab kinds, each over its panes; none in the core build. */}
+      {extraKinds.map(({ kind, Layer }) => (
+        <SlotBoundary key={kind} name={`tab-layer:${kind}`}>
+          <Layer
+            layout={layout}
+            rects={rects}
+            version={version}
+            sessionId={browserSessionId ?? sessionId ?? null}
+            cwd={cwd ?? null}
+            isActiveSession={isActiveSession}
+            onActivatePane={onActivatePane}
+          />
+        </SlotBoundary>
+      ))}
       {/* An extension's view over the tabs; none in the core build. */}
       {ViewLayer && (
         <SlotBoundary name="view-layer">

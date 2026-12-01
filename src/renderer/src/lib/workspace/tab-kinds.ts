@@ -1,5 +1,6 @@
 import type { Tab, TabKind } from '@renderer/lib/workspace/layout';
 import { rendererExtension } from '@renderer/lib/extension/registry';
+import type { ExtensionTabKind } from '@renderer/lib/extension/types';
 
 /**
  * Which tab kinds this build renders. A saved layout can hold a tab of a kind
@@ -10,7 +11,7 @@ import { rendererExtension } from '@renderer/lib/extension/registry';
  *
  * An extension's kinds come back through the renderer extension: a page tab's
  * with `RendererExtension.browser` (`tabKind`), a view's with
- * `RendererExtension.sessionView`.
+ * `RendererExtension.sessionView`, any other with `RendererExtension.tabKinds`.
  */
 export const CORE_TAB_KINDS: readonly TabKind[] = ['conversation', 'terminal', 'editor'];
 
@@ -18,7 +19,16 @@ export const CORE_TAB_KINDS: readonly TabKind[] = ['conversation', 'terminal', '
 export function rendersTabKind(kind: string): kind is TabKind {
   if ((CORE_TAB_KINDS as readonly string[]).includes(kind)) return true;
   const ext = rendererExtension();
-  return kind === ext.browser?.tabKind || kind === ext.sessionView?.view;
+  return (
+    kind === ext.browser?.tabKind ||
+    kind === ext.sessionView?.view ||
+    !!ext.tabKinds?.some((k) => k.kind === kind)
+  );
+}
+
+/** An extension's tab kind (`RendererExtension.tabKinds`) by its stored name, if this build has it. */
+export function extensionTabKind(kind: string): ExtensionTabKind | undefined {
+  return rendererExtension().tabKinds?.find((k) => k.kind === kind);
 }
 
 /** Whether `kind` is this build's page tab kind (`BrowserSlot.tabKind`). */

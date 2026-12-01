@@ -30,6 +30,10 @@ type ProBuild = {
     pkg: { name: string; version: string },
     target: 'main' | 'renderer',
   ): { sourcemap: 'hidden'; plugins: import('vite').PluginOption[] } | null;
+  /** The official build's own main-build plugins (files it ships beside main). */
+  mainPlugins?(root: string): import('vite').PluginOption[];
+  /** Folders of code it ships outside node_modules, for the open-source notices. */
+  NOTICE_DIRS?: string[];
 };
 
 /**
@@ -98,7 +102,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
   // The open-source notices the package carries (out/third-party-notices.json):
   // each build records the packages it bundled, the renderer's - the last -
   // writes the file (scripts/third-party-notices.mjs).
-  const notices = thirdPartyNotices(process.cwd());
+  const notices = thirdPartyNotices(process.cwd(), proBuild?.NOTICE_DIRS ?? []);
   return {
     main: {
       // `@main/*`: how pro/ reaches core main code (a private plan).
@@ -107,6 +111,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
         notices.recordBundled('main'),
         // Remote sessions are Pro: the core build ships no host runtime.
         ...(pro ? [remoteDaemonRuntime(proAlias)] : []),
+        ...(proBuild?.mainPlugins?.(process.cwd()) ?? []),
         ...(releaseMain?.plugins ?? []),
       ],
       define: {

@@ -52,6 +52,24 @@ describe('GeneralSettingsSection - extension rows', () => {
     await renderSection();
     expect(screen.getByText('An extension row')).toBeInTheDocument();
   });
+
+  it("puts the extension's workspace rows under Workspace, after core's own", async () => {
+    vi.resetModules();
+    const { installRendererExtension } = await import('@renderer/lib/extension/registry');
+    installRendererExtension({
+      edition: 'pro',
+      railTools: [],
+      workspaceRows: [() => <p>A workspace row</p>],
+    });
+    await renderSection();
+    const row = screen.getByText('A workspace row');
+    const section = row.closest('section');
+    expect(section).toHaveTextContent('WORKSPACE');
+    expect(section).toHaveTextContent('Vertical tabs');
+    // After core's rows, never between them.
+    const text = section?.textContent ?? '';
+    expect(text.indexOf('A workspace row')).toBeGreaterThan(text.indexOf('Vertical tabs'));
+  });
 });
 
 describe('GeneralSettingsSection - export text', () => {

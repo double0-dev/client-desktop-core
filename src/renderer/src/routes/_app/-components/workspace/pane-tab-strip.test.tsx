@@ -31,10 +31,10 @@ const PANE: PaneNode = {
   activeTabId: 'claude',
 };
 
-function renderStrip(dirtyTabs: ReadonlySet<string> = new Set()) {
+function renderStrip(dirtyTabs: ReadonlySet<string> = new Set(), pane: PaneNode = PANE) {
   return render(
     <PaneTabStrip
-      pane={PANE}
+      pane={pane}
       tabs={TABS}
       isActivePane
       dirtyTabs={dirtyTabs}
@@ -212,5 +212,24 @@ describe('PaneTabStrip agent tabs', () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.click(item);
     expect(onAddTemplateTerminal).toHaveBeenCalledWith('OpenCode', 'opencode');
+  });
+});
+
+describe('PaneTabStrip in a narrow pane', () => {
+  it('keeps a lone tab and its "+" on one row: the tab shrinks instead', () => {
+    // Three panes side by side: one tab plus the "+" did not fit, and the
+    // wrap put the "+" on a row of its own under the tab.
+    renderStrip(new Set(), { ...PANE, tabs: ['claude'] });
+    const row = tab('Claude Code').parentElement as HTMLElement;
+    expect(row).toHaveClass('flex-nowrap');
+    expect(row).not.toHaveClass('flex-wrap');
+    expect(tab('Claude Code')).toHaveClass('min-w-0', 'shrink');
+  });
+
+  it('still wraps several tabs to more rows, each at its own width', () => {
+    renderStrip();
+    const row = tab('Claude Code').parentElement as HTMLElement;
+    expect(row).toHaveClass('flex-wrap');
+    expect(tab('Claude Code')).toHaveClass('shrink-0');
   });
 });

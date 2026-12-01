@@ -103,7 +103,6 @@ function nonDefault(fresh: AppSettingsDoc): AppSettingsDoc {
       overviewOpen: true,
       dockWidth: 320,
       explorerWidth: 300,
-      commandsOpen: true,
       archivedOpen: false,
       detachedDockWidth: 330,
       detachedExplorerWidth: 310,

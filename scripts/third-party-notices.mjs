@@ -236,7 +236,7 @@ const defaultFs = {
  * three builds run in one process, so what main and preload record is still
  * there when the renderer's build closes.
  */
-export function thirdPartyNotices(rootDir = process.cwd()) {
+export function thirdPartyNotices(rootDir = process.cwd(), extraDirs = []) {
   const bundled = new Set();
   const recordBundled = (target) => ({
     name: `third-party-notices:${target}`,
@@ -278,6 +278,9 @@ export function thirdPartyNotices(rootDir = process.cwd()) {
         const all = new Set([...bundled].filter((d) => existsSync(join(d, 'package.json'))));
         // A package the packages leave out on purpose ships no code, so no notice.
         for (const [name, d] of dirs) if (!LEFT_OUT.includes(name)) all.add(d);
+        // Code an extension ships outside node_modules (a folder with its own
+        // package.json and licence files, named by the extension's build).
+        for (const d of extraDirs) all.add(resolve(rootDir, d));
         for (const name of ALSO_SHIPPED) {
           const pj = join(rootDir, 'node_modules', name, 'package.json');
           if (!existsSync(pj)) throw new Error(`third-party notices: ${name} is not installed`);

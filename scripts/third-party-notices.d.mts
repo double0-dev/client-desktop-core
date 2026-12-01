@@ -34,7 +34,10 @@ export function packageDirOf(moduleId: string | null | undefined): string | null
 export function noticeFilesIn(dir: string, list?: (dir: string) => string[]): string[];
 export function licenseOf(pkg: Record<string, unknown>): string | null;
 export function buildNotices(dirs: Iterable<string>, fs?: NoticesFs): NoticesDocument;
-export function thirdPartyNotices(rootDir?: string): {
+export function thirdPartyNotices(
+  rootDir?: string,
+  extraDirs?: string[],
+): {
   recordBundled(target: string): Plugin;
   writeNotices(): Plugin;
 };

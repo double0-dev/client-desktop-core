@@ -72,6 +72,8 @@ for (const file of [
   ];
   for (const c of literal) literallyRegistered.add(c);
   for (const c of matches(src, /\.send\(\s*'([^']+)'/g)) pushedToRenderer.add(c);
+  // A push that carries a message port (`webContents.postMessage('…', info, [port])`).
+  for (const c of matches(src, /\.postMessage\(\s*'([^']+)'/g)) pushedToRenderer.add(c);
 
   const block = /const CHANNELS = \[([\s\S]*?)\] as const;/.exec(src);
   const listed = block ? matches(block[1], /'([^']+)'/g) : [];
