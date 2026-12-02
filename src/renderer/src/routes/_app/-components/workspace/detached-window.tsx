@@ -558,6 +558,7 @@ function DetachedSurface({
           <div style={{ width: drawerWidth }} className="flex shrink-0 flex-col overflow-hidden">
             <SlotBoundary name="drawer">
               <SessionDrawer
+                sessionId={syncSessionId}
                 onClose={() => setDrawerOpen(false)}
                 onOpenTool={() => {
                   if (cwd) requestWorktreeReveal(cwd);

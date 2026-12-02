@@ -156,6 +156,8 @@ export type GitProviderProps = {
 
 /** The review drawer beside a session's panes. */
 export type SessionDrawerProps = {
+  /** The session it shows, when the window knows one. */
+  sessionId?: string | null;
   onClose: () => void;
   /** Open the tool that shows this session's changes in full (the footer link). */
   onOpenTool?: () => void;
@@ -483,6 +485,11 @@ export type RendererExtension = {
   workspaceRows?: readonly ComponentType[];
   /** Items at the right end of a session's status bar, after the Inputs list. */
   statusBarItems?: readonly ComponentType<StatusBarItemProps>[];
+  /**
+   * Small items on a sidebar session row's detail line, before its age. One
+   * line, never taller than the age beside it: the row keeps its height.
+   */
+  sessionRowItems?: readonly ComponentType<{ sessionId: string }>[];
   alerts?: AlertsSlot;
   /**
    * A render failure a boundary caught (components/slot-boundary.tsx): a

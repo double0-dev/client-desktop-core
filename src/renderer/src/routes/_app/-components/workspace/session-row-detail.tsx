@@ -11,6 +11,8 @@ import { hostsEnabled } from '@renderer/lib/hosts/hosts-enabled';
 import { cn } from '@renderer/lib/utils';
 import { HostBadgeSlot } from '@renderer/components/host-badge-slot';
 import { HoverScrollText } from '@renderer/components/hover-scroll-text';
+import { SlotBoundary } from '@renderer/components/slot-boundary';
+import { rendererExtension } from '@renderer/lib/extension/registry';
 
 /**
  * A sidebar session row's lower lines: where it runs (the host of a remote
@@ -50,6 +52,8 @@ export const SessionRowDetail = memo(function SessionRowDetail({
   const question = useSessionQuestion(sessionId);
   const line = resolveSessionLine({ status, activity, question, detail });
   const showsHost = hostsEnabled() && !!hostId;
+  // Read at render time, never at module load (the extension installs first).
+  const rowItems = rendererExtension().sessionRowItems ?? [];
   return (
     <>
       {/* Where it runs - the server and the subfolder - on a line of their
@@ -94,8 +98,15 @@ export const SessionRowDetail = memo(function SessionRowDetail({
             {line.text}
           </HoverScrollText>
         )}
-        <span className="ml-auto shrink-0 font-mono text-[length:calc(10px*var(--ui-font-scale,1))] font-medium text-foreground-muted">
-          {relativeShort(new Date(updatedAtMs), now)}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {rowItems.map((Item, i) => (
+            <SlotBoundary key={i} name="session-row-item">
+              <Item sessionId={sessionId} />
+            </SlotBoundary>
+          ))}
+          <span className="font-mono text-[length:calc(10px*var(--ui-font-scale,1))] font-medium text-foreground-muted">
+            {relativeShort(new Date(updatedAtMs), now)}
+          </span>
         </span>
       </div>
     </>

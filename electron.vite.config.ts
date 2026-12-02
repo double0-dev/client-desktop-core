@@ -32,6 +32,8 @@ type ProBuild = {
   ): { sourcemap: 'hidden'; plugins: import('vite').PluginOption[] } | null;
   /** The official build's own main-build plugins (files it ships beside main). */
   mainPlugins?(root: string): import('vite').PluginOption[];
+  /** Its own main-build entries (worker threads), name → source file. */
+  mainEntries?(root: string): Record<string, string>;
   /** Folders of code it ships outside node_modules, for the open-source notices. */
   NOTICE_DIRS?: string[];
 };
@@ -143,6 +145,8 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
             // The database worker thread (src/main/db/db-worker.ts): PGlite and
             // its migrations off main's thread. Imports no Electron.
             'db-worker': resolve('src/main/db/db-worker.ts'),
+            // The extension's own entries (worker threads), when it has any.
+            ...(proBuild?.mainEntries?.(process.cwd()) ?? {}),
           },
           // Rolldown keeps JSDoc comments by default (Rollup dropped them):
           // main's docs would ship in the bundle, and the ones that name a

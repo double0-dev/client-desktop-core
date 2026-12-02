@@ -295,7 +295,11 @@ export function WorkspaceSurface({
                 className="flex shrink-0 flex-col overflow-hidden"
               >
                 <SlotBoundary name="drawer">
-                  <SessionDrawer onClose={() => setDrawerOpen(false)} onOpenTool={onOpenTool} />
+                  <SessionDrawer
+                    sessionId={sessionId}
+                    onClose={() => setDrawerOpen(false)}
+                    onOpenTool={onOpenTool}
+                  />
                 </SlotBoundary>
               </div>
             </>

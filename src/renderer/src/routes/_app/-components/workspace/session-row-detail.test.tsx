@@ -7,6 +7,10 @@ import {
   noteToolStart,
 } from '@renderer/lib/session/activity';
 import { clearSessionQuestion, publishSessionQuestion } from '@renderer/lib/session/questions';
+import {
+  installRendererExtension,
+  resetRendererExtensionForTest,
+} from '@renderer/lib/extension/registry';
 import { SessionRowDetail } from '@renderer/routes/_app/-components/workspace/session-row-detail';
 
 /** base64 of UTF-8 text, the way the hook script builds a payload. */
@@ -20,6 +24,7 @@ const OTHER = 'session-row-2';
 
 afterEach(() => {
   cleanup();
+  resetRendererExtensionForTest();
   for (const id of [S, OTHER]) {
     clearSessionActivity(id);
     clearSessionQuestion(id);
@@ -97,5 +102,21 @@ describe('SessionRowDetail', () => {
     expect(renders).toBe(before);
     act(() => noteToolStart(S, tool('Edit', 'y.ts')));
     expect(renders).toBeGreaterThan(before);
+  });
+
+  it("puts the extension's row items before the age, and a throwing one costs nothing else", () => {
+    installRendererExtension({
+      edition: 'pro',
+      railTools: [],
+      sessionRowItems: [
+        ({ sessionId }) => <span data-testid="gadget">{`gadget ${sessionId}`}</span>,
+        () => {
+          throw new Error('broken gadget');
+        },
+      ],
+    });
+    render(<SessionRowDetail {...props({ status: 'idle', detail: 'Finished' })} />);
+    expect(screen.getByTestId('gadget')).toHaveTextContent(`gadget ${S}`);
+    expect(screen.getByText('Finished')).toBeInTheDocument();
   });
 });

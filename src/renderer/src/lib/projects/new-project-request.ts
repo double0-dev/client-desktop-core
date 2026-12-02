@@ -14,22 +14,23 @@ import { getProjectScope } from '@renderer/lib/workspace/project-scope';
  * A request made before the host mounts waits; each request is a new object,
  * so asking twice for the same host still reopens a dismissed dialog.
  */
-export type NewProjectRequest = { hostId: string | null };
+/** `path`: a folder to fill in (a caller that already knows where the project is). */
+export type NewProjectRequest = { hostId: string | null; path?: string };
 
 let pending: NewProjectRequest | null = null;
 const listeners = new Set<() => void>();
 
-export function requestNewProject(hostId: string | null = null): void {
+export function requestNewProject(hostId: string | null = null, path?: string): void {
   if (getProjectScope()) {
     window.api?.project?.openInMain(null, hostId);
     return;
   }
-  openNewProjectHere(hostId);
+  openNewProjectHere(hostId, path);
 }
 
 /** Opens THIS window's dialog, whatever its scope (main's forwarded ask). */
-export function openNewProjectHere(hostId: string | null = null): void {
-  pending = { hostId };
+export function openNewProjectHere(hostId: string | null = null, path?: string): void {
+  pending = path ? { hostId, path } : { hostId };
   for (const l of listeners) l();
 }
 

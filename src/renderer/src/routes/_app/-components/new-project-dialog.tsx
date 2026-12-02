@@ -25,12 +25,15 @@ export function NewProjectDialog({
   onOpenChange,
   onCreate,
   initialHostId = null,
+  initialPath = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (edits: ProjectEdits) => void;
   /** The machine preselected for the project (an extension's "add a project there"). */
   initialHostId?: string | null;
+  /** A folder filled in when the dialog opens (the caller knows where the project is). */
+  initialPath?: string | null;
 }) {
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
@@ -58,10 +61,15 @@ export function NewProjectDialog({
       setHostId(null);
       setPickingRemote(false);
       setConflict(null);
-    } else if (initialHostId) {
-      setHostId(initialHostId);
+    } else {
+      if (initialHostId) setHostId(initialHostId);
+      if (initialPath) {
+        setPath(initialPath);
+        setName(folderName(initialPath));
+        setNameFromFolder(true);
+      }
     }
-  }, [open, initialHostId]);
+  }, [open, initialHostId, initialPath]);
 
   const canSubmit = name.trim().length > 0 && path.trim().length > 0;
 

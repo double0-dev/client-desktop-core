@@ -18,6 +18,7 @@ export function NewProjectHost({ ownerId }: { ownerId: string }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [hostId, setHostId] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(null);
   const request = useNewProjectRequest();
 
   useEffect(() => {
@@ -25,6 +26,7 @@ export function NewProjectHost({ ownerId }: { ownerId: string }) {
     const taken = takeNewProjectRequest();
     if (!taken) return;
     setHostId(taken.hostId);
+    setPath(taken.path ?? null);
     setOpen(true);
   }, [request]);
 
@@ -39,10 +41,14 @@ export function NewProjectHost({ ownerId }: { ownerId: string }) {
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setHostId(null);
+        if (!next) {
+          setHostId(null);
+          setPath(null);
+        }
       }}
       onCreate={create}
       initialHostId={hostId}
+      initialPath={path}
     />
   );
 }
