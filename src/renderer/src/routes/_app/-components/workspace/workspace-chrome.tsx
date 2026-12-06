@@ -1526,6 +1526,7 @@ export const WorkspaceView = memo(function WorkspaceView({
       bottomPanelOpen={bottomPanelOpen}
       runningSessions={runningSessions}
       projectId={viewProjectId}
+      sessionId={sessionId}
       onToggleDock={onToggleDock}
       onToggleBottomPanel={onToggleBottomPanel}
     />
@@ -1737,6 +1738,7 @@ export const WorkspaceView = memo(function WorkspaceView({
                                 cwd={cwd}
                                 open={bottomPanelOpen}
                                 visible={bottomPanelOpen && isActiveSession}
+                                current={isActiveSession}
                                 onClose={onToggleBottomPanel}
                               />
                             </SlotBoundary>

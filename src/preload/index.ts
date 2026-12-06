@@ -1044,6 +1044,19 @@ const api = {
    * of known editors detected on this machine (empty off-macOS); `open` launches
    * one on a folder (a session's worktree, or its project folder) in a new window.
    */
+  /**
+   * Keep awake (src/main/keep-awake.ts): one app-wide switch that holds off
+   * display sleep. `onChanged` hears a change made from any window.
+   */
+  keepAwake: {
+    get: (): Promise<boolean> => ipcRenderer.invoke('keepAwake:get'),
+    set: (on: boolean): Promise<boolean> => ipcRenderer.invoke('keepAwake:set', on),
+    onChanged: (cb: (on: boolean) => void): (() => void) => {
+      const listener = (_e: IpcRendererEvent, on: boolean): void => cb(on);
+      ipcRenderer.on('keepAwake:changed', listener);
+      return () => ipcRenderer.removeListener('keepAwake:changed', listener);
+    },
+  },
   editors: {
     list: (): Promise<{ editors: { id: string; name: string }[] }> =>
       ipcRenderer.invoke('editors:list'),

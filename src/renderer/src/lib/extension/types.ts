@@ -121,6 +121,8 @@ export type BottomPanelProps = {
   cwd?: string | null;
   open?: boolean;
   visible?: boolean;
+  /** The session is the one on screen (the panel itself may be closed). */
+  current?: boolean;
   initialState?: CommandDockState | null;
   onClose: () => void;
 };
@@ -136,6 +138,8 @@ export type BottomPanelSlot = {
   requestRun(sessionId: string, req: CommandRunRequest): void;
   /** The palette's Commands tab candidates for the active session. */
   usePaletteCommands(scope: CommandScope | null, open: boolean): SearchCandidate[];
+  /** Drawn on the rail's toggle for the panel (a running mark); none = nothing. */
+  RailBadge?: ComponentType<{ sessionId: string | null }>;
 };
 
 /** A Settings section of a Pro feature: its nav entry and its body. */

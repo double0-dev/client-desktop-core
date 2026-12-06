@@ -220,6 +220,7 @@ export function RailNav({
   bottomPanelOpen,
   runningSessions,
   projectId,
+  sessionId = null,
   onToggleDock,
   onToggleBottomPanel,
 }: {
@@ -232,6 +233,8 @@ export function RailNav({
   runningSessions: number;
   /** The project on screen - it decides which of the extension's tools exist. */
   projectId: string | null;
+  /** The session on screen - the bottom panel's badge reads it. */
+  sessionId?: string | null;
   onToggleDock: (id: RailTabId) => void;
   onToggleBottomPanel: () => void;
 }) {
@@ -240,6 +243,7 @@ export function RailNav({
   const useRailToolAvailability = railToolAvailabilityHook();
   const availability = useRailToolAvailability(projectId);
   const overlayOpen = openOverlay !== null;
+  const BottomPanelBadge = rendererExtension().bottomPanel?.RailBadge;
 
   // Live cluster contents (visible tools only) while a drag is in flight -
   // cross-cluster moves land here first so dnd-kit can animate the gap; null
@@ -370,13 +374,18 @@ export function RailNav({
             aria-pressed={bottomPanelOpen}
             onClick={onToggleBottomPanel}
             className={cn(
-              'flex size-9 items-center justify-center rounded-md transition-colors',
+              'relative flex size-9 items-center justify-center rounded-md transition-colors',
               bottomPanelOpen
                 ? 'bg-accent text-primary'
                 : 'text-foreground-muted hover:bg-muted hover:text-foreground',
             )}
           >
             <Play className="size-5" />
+            {BottomPanelBadge && (
+              <SlotBoundary name="bottom-panel-badge">
+                <BottomPanelBadge sessionId={sessionId} />
+              </SlotBoundary>
+            )}
           </button>
         )}
       </nav>

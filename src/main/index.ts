@@ -119,6 +119,7 @@ import { registerProtocolExtension } from './daemon/protocol';
 import { featureIpc } from './pro-ipc';
 import { refreshSessionBadge, applyBadgeToWindow } from './badge';
 import { registerEditorsIpc } from './editors';
+import { registerKeepAwakeIpc } from './keep-awake';
 import { registerThirdPartyNoticesIpc } from './third-party-notices';
 import { externalOpenUrl } from './external-links';
 import { registerLanguageServersIpc, disposeLanguageServersForWindow } from './language-servers';
@@ -648,6 +649,7 @@ let disposeAgentBrowser: (() => void) | null = null;
 let disposeGitIpc: (() => void) | null = null;
 let proRegistration: ReturnType<typeof proMain.register> | null = null;
 let disposeEditorsIpc: (() => void) | null = null;
+let disposeKeepAwakeIpc: (() => void) | null = null;
 let disposeNoticesIpc: (() => void) | null = null;
 let disposeStatusLine: (() => void) | null = null;
 let disposeLanguageServersIpc: (() => void) | null = null;
@@ -1944,6 +1946,8 @@ app.whenReady().then(() => {
   if (coldStartUrl) handleDeepLink(coldStartUrl);
 
   disposeEditorsIpc = registerEditorsIpc();
+  // The header's keep-awake toggle.
+  disposeKeepAwakeIpc = registerKeepAwakeIpc();
   // Settings › General › Open-source licences.
   disposeNoticesIpc = registerThirdPartyNoticesIpc();
   // Language-server bridge for the Monaco file editor. A host root's server
@@ -2091,6 +2095,7 @@ app.on(
       disposeGitIpc?.();
       proRegistration?.dispose?.();
       disposeEditorsIpc?.();
+      disposeKeepAwakeIpc?.();
       disposeNoticesIpc?.();
       disposeStatusLine?.();
       disposeLanguageServersIpc?.();

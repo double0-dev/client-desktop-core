@@ -254,6 +254,9 @@ function InputsPopover({
     (entry: InputEntry) => {
       setSelected(entry.seq);
       if (jumpViewToInput(ptyId, entry, entries)) return;
+      // A view over the tab hides its terminal: walking that one sent keys
+      // to a screen nobody sees, slowly, and nothing moved.
+      if (hasViewJump(ptyId)) return;
       void jumpToInput(ptyId, entry).then(() => setReach(reachFor(entries)));
     },
     [ptyId, entries, reachFor],

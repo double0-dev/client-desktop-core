@@ -268,7 +268,15 @@ export function FileEditor({
         }
         const text = res.content ?? '';
         const incoming = normalizeEol(text);
-        if (!dirtyRef.current) {
+        if (dirtyRef.current && incoming === handleRef.current?.getValue()) {
+          // The disk now holds exactly this buffer - another editor of the
+          // same file (they share one model) saved it. Clean, no conflict.
+          savedRef.current = incoming;
+          mtimeRef.current = res.mtimeMs;
+          dirtyRef.current = false;
+          setConflict(false);
+          setTabDirty(tabId, false);
+        } else if (!dirtyRef.current) {
           // Clean: adopt the on-disk content (and its mtime, so the conflict
           // baseline stays current even when only the mtime changed).
           mtimeRef.current = res.mtimeMs;

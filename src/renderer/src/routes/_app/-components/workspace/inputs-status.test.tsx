@@ -3,6 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InputEntry, InputReach } from '@renderer/lib/terminal/inputs';
 import { InputsStatusItem } from './inputs-status';
+import {
+  installRendererExtension,
+  rendererExtension,
+  resetRendererExtensionForTest,
+} from '@renderer/lib/extension/registry';
+import type { SessionViewSlot } from '@renderer/lib/extension/types';
 
 /**
  * The status bar's Inputs item and popover over a faked input store: what the
@@ -108,6 +114,29 @@ describe('InputsStatusItem', () => {
     await user().click(within(dialog).getByText('add a regression test'));
     expect(store.jump).toHaveBeenCalledWith('pty-1', target);
     expect(screen.getByRole('dialog', { name: 'Inputs' })).toBeInTheDocument();
+  });
+
+  it('never walks the hidden terminal under a view that could not show the pick', async () => {
+    // A view over the tab hides the terminal: the walk there sent keys to a
+    // screen nobody saw, slowly, and the view never moved.
+    const target = entry({ kind: 'prompt', text: 'add a regression test' });
+    store.entries = [target];
+    installRendererExtension({
+      ...rendererExtension(),
+      sessionView: {
+        hasJump: () => true,
+        showsInput: () => true,
+        jumpToInput: () => false,
+      } as unknown as SessionViewSlot,
+    });
+    try {
+      render(<InputsStatusItem focusedPtyId="pty-1" />);
+      const dialog = await open();
+      await user().click(within(dialog).getByText('add a regression test'));
+      expect(store.jump).not.toHaveBeenCalled();
+    } finally {
+      resetRendererExtensionForTest();
+    }
   });
 
   it('never jumps to an input that left the terminal', async () => {

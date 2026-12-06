@@ -19,6 +19,7 @@ import {
 import { cn } from '@renderer/lib/utils';
 import { currentHostOfPath } from '@renderer/lib/hosts/host-of-path';
 import { uriOf } from '@renderer/lib/remote-uri';
+import { SharedRefs } from '@renderer/lib/monaco/shared-refs';
 import { canUseLanguageServer } from '@renderer/lib/session/remote-capabilities';
 import { useHostStatus } from '@renderer/lib/hosts/host-status';
 import { isSurfaceFocusHeld } from '@renderer/lib/workspace/focus-regions';
@@ -76,6 +77,16 @@ export type MonacoEditorHandle = {
    * `focus: false`. No-op before ready. */
   revealPosition(line: number, column?: number, opts?: { focus?: boolean }): void;
 };
+
+/** One model + file registration per URI across every mounted editor
+ * (shared-refs.ts). */
+const sharedModels = new SharedRefs<{
+  model: monacoNs.editor.ITextModel;
+  overlay: { dispose(): void } | undefined;
+}>(({ model, overlay }) => {
+  overlay?.dispose();
+  model.dispose();
+});
 
 export const MonacoEditorView = forwardRef<
   MonacoEditorHandle,
@@ -176,12 +187,18 @@ export const MonacoEditorView = forwardRef<
     // A file on a remote host carries the host as the URI authority, so the
     // same path on two machines is two models (lib/remote-uri.ts).
     const uri = uriOf(mon.Uri, machineRef.current, filePath);
-    // getModel guard: StrictMode double-mounts run this effect twice.
-    const model =
-      mon.editor.getModel(uri) ?? mon.editor.createModel(initialTextRef.current, undefined, uri);
-    // Back the URI with the live model so VS Code's file service can resolve
-    // it (editor tracking would otherwise error on the unknown file).
-    const overlay = monacoModRef.current?.registerEditorFile(uri, () => model.getValue());
+    // One model per URI, shared by every editor showing that file (the same
+    // file open in two sessions - both views stay mounted) and disposed with
+    // the last one. The overlay backs the URI with the live model so VS
+    // Code's file service can resolve it; registering a URI twice throws.
+    const mod = monacoModRef.current;
+    const shared = sharedModels.acquire(uri.toString(), () => {
+      const created =
+        mon.editor.getModel(uri) ?? mon.editor.createModel(initialTextRef.current, undefined, uri);
+      const overlay = mod?.registerEditorFile(uri, () => created.getValue());
+      return { model: created, overlay };
+    });
+    const { model } = shared.value;
 
     const s = settingsRef.current;
     const editor = mon.editor.create(container, {
@@ -257,7 +274,17 @@ export const MonacoEditorView = forwardRef<
     });
 
     setReady(true);
-    onReadyRef.current(model.getValue(lf));
+    if (shared.created) {
+      onReadyRef.current(model.getValue(lf));
+    } else {
+      // Another editor's model: its buffer may hold that editor's unsaved
+      // edits, so the baseline is this editor's own read of the file and a
+      // differing buffer reads as dirty here too.
+      const baseline = initialTextRef.current.replace(/\r\n?/g, '\n');
+      onReadyRef.current(baseline);
+      const live = model.getValue(lf);
+      if (live !== baseline) onContentChangeRef.current(live);
+    }
 
     return () => {
       setReady(false);
@@ -265,9 +292,8 @@ export const MonacoEditorView = forwardRef<
       gutterRef.current?.dispose();
       gutterRef.current = null;
       contentSub.dispose();
-      overlay?.dispose();
       editor.dispose();
-      model.dispose();
+      shared.release();
       editorRef.current = null;
     };
   }, [mon, filePath]);
@@ -342,6 +368,11 @@ export const MonacoEditorView = forwardRef<
       replaceText(text) {
         const model = editorRef.current?.getModel();
         if (!model || !mon) return null;
+        // A shared model may already hold it (the other editor of this file
+        // adopted the same disk change) - no empty undo step.
+        if (model.getValue(mon.editor.EndOfLinePreference.LF) === text.replace(/\r\n?/g, '\n')) {
+          return model.getValue(mon.editor.EndOfLinePreference.LF);
+        }
         model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
         return model.getValue(mon.editor.EndOfLinePreference.LF);
       },

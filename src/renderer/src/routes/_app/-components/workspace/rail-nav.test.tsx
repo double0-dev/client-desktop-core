@@ -1,8 +1,14 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { RailNav } from '@renderer/routes/_app/-components/workspace/rail-nav';
 import { GitContext, type GitStatusValue } from '@renderer/lib/git/context';
 import { setRailOrder } from '@renderer/lib/rail-order';
+import {
+  installRendererExtension,
+  rendererExtension,
+  resetRendererExtensionForTest,
+} from '@renderer/lib/extension/registry';
+import type { BottomPanelSlot } from '@renderer/lib/extension/types';
 
 /**
  * The rail's count bubbles in the core build: Sessions (agents running right
@@ -93,5 +99,46 @@ describe('rail count badges', () => {
   it('caps a very large count so the bubble cannot swallow the rail', () => {
     renderRail({ runningSessions: 120 });
     expect(badgeOf('Sessions')).toHaveTextContent('99+');
+  });
+});
+
+describe("the bottom panel's toggle", () => {
+  afterEach(() => resetRendererExtensionForTest());
+
+  /** A stand-in badge that says which session it was handed. */
+  function GadgetBadge(props: { sessionId: string | null }) {
+    return <span role="status" aria-label={`gadget for ${props.sessionId}`} />;
+  }
+
+  /** A stand-in panel carrying that badge. */
+  function withPanelBadge(): void {
+    installRendererExtension({
+      ...rendererExtension(),
+      bottomPanel: {
+        Dock: () => null,
+        requestRun: () => {},
+        usePaletteCommands: () => [],
+        RailBadge: GadgetBadge,
+      } satisfies BottomPanelSlot,
+    });
+  }
+
+  it("draws the panel's badge for the session on screen", () => {
+    withPanelBadge();
+    render(
+      <RailNav
+        dockPanels={[]}
+        openOverlay={null}
+        explorerOpen={false}
+        bottomPanelOpen={false}
+        runningSessions={0}
+        projectId={null}
+        sessionId="session-7"
+        onToggleDock={() => {}}
+        onToggleBottomPanel={() => {}}
+      />,
+    );
+    const toggle = screen.getByRole('button', { name: 'Commands' });
+    expect(within(toggle).getByRole('status')).toHaveAccessibleName('gadget for session-7');
   });
 });
