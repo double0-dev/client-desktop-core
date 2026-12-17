@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import fuzzysort from 'fuzzysort';
 import type { FileIndex, SearchCandidate, SearchGroup, SearchItem, SearchKind } from './types';
+import { onHostConnected } from '@renderer/lib/hosts/host-status';
 
 const GROUP_ORDER: SearchKind[] = ['file', 'project', 'session', 'command', 'setting', 'action'];
 const HEADINGS: Record<SearchKind, string> = {
@@ -43,9 +44,13 @@ export function useFileIndex(open: boolean): FileIndex {
     };
     load();
     const off = window.api?.search?.onIndexChanged?.(load);
+    // A host back while the palette is open: ask again, so main starts its
+    // walk ("Indexing …") instead of the list saying it is away.
+    const offHost = onHostConnected(load);
     return () => {
       cancelled = true;
       off?.();
+      offHost();
     };
   }, [open]);
   return index;

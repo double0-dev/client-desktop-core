@@ -76,6 +76,21 @@ export function refreshHostStatuses(): void {
   if (started && bridge) askStatuses(bridge);
 }
 
+/** Whether a host can be connected from here (the feed offers it). */
+export function canConnectHosts(): boolean {
+  return typeof hostsBridge()?.connect === 'function';
+}
+
+/**
+ * Connect a host on the user's click (never on a surface's own: a call
+ * that reads a host must not wake it). Main pushes the new state.
+ */
+export function connectHost(id: string): void {
+  void hostsBridge()
+    ?.connect?.(id)
+    ?.catch(() => undefined);
+}
+
 export function getHostStatus(id: string | null | undefined): HostStatus | null {
   return id ? (statuses[id] ?? null) : null;
 }

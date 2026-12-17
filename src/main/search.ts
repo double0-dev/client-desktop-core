@@ -1,9 +1,10 @@
 import { ipcMain } from 'electron';
-import { join, posix } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import { isTrustedSender } from './ipc-util';
 import { runtimeFor } from './host-runtime';
 import { HIDDEN } from './fs';
 import { MAX_INDEX_FILES } from './daemon/protocol';
+import { parseLsFilesOthers, parseLsFilesStaged } from './git-parse';
 
 /**
  * Cross-project file index for the "Search Everywhere" palette. Walks every
@@ -63,15 +64,30 @@ export type SearchDeps = {
   /** The projects table (tests replace it). */
   projects?: () => Promise<ProjectRow[]>;
   now?: () => number;
+  /** The local budgets (tests shrink them). */
+  limits?: { project: number; total: number };
 };
 
 const UNTRUSTED = { error: 'Untrusted sender' } as const;
 
 const CHANNELS = ['search:listFiles'] as const;
 
-// A soft ceiling so a pathological monorepo can't make the walk run away or the
-// IPC payload balloon; hit it and we stop early (filenames-only, so 20k is plenty).
-const MAX_FILES = 20000;
+/**
+ * Files one local project may contribute: a pathological monorepo stops
+ * early instead of crowding every other project out of the list.
+ */
+export const MAX_PROJECT_FILES = 20_000;
+/**
+ * The whole local list's ceiling, which bounds the walk and the IPC payload
+ * (the palette pulls the list on every open).
+ */
+export const MAX_FILES = 60_000;
+/** Git's own switches for the listing: no lock taken, never a prompt. */
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+const GIT_TIMEOUT_MS = 15_000;
+const GIT_MAX_OUTPUT = 32 * 1024 * 1024;
+/** Session worktrees live here; another session's checkout is not this project's files. */
+const WORKTREE_DIR = '.worktree';
 // The index is rebuilt at most this often; opening the palette repeatedly reuses
 // the last walk instead of re-scanning the disk each time.
 const TTL_MS = 15000;
@@ -100,47 +116,117 @@ type HostIndex = {
 };
 
 /**
- * Walk one project depth-first via an explicit stack. Symlinks report neither
- * isDirectory nor isFile on a Dirent, so they're skipped - intentional: a flat
- * filename index doesn't need them, and it sidesteps symlink cycles for free.
+ * The files git would show for the repository work tree at `dir` (relative to
+ * it): tracked ones still on disk plus untracked ones `.gitignore` does not
+ * exclude - build output, caches and captured media never crowd the list.
+ * `dirs` are folders git does not enter (submodules, nested repositories),
+ * walked on their own. Null when `dir` is in no repository or git cannot run:
+ * the caller walks the folder as it is.
+ */
+async function gitListing(dir: string): Promise<{ files: string[]; dirs: string[] } | null> {
+  const run = async (args: string[]) => {
+    const r = await runtimeFor(dir).exec('git', ['-c', 'core.quotepath=false', ...args], {
+      cwd: dir,
+      env: { ...process.env, ...GIT_ENV },
+      timeoutMs: GIT_TIMEOUT_MS,
+      timeoutMessage: 'git timed out',
+      maxStdout: GIT_MAX_OUTPUT,
+      maxStderr: 16 * 1024,
+    });
+    if (r.code !== 0) throw new Error(r.stderr || `git exited ${r.code}`);
+    return r.stdout;
+  };
+  try {
+    const [staged, others, deleted] = await Promise.all([
+      run(['ls-files', '-z', '-s']),
+      run(['ls-files', '-z', '--others', '--exclude-standard']),
+      run(['ls-files', '-z', '--deleted']),
+    ]);
+    const gone = new Set(deleted.split('\0'));
+    const index = parseLsFilesStaged(staged);
+    const untracked = parseLsFilesOthers(others);
+    return {
+      files: [...index.files.filter((f) => !gone.has(f)), ...untracked.files],
+      dirs: [...index.gitlinks, ...untracked.dirs],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A relative path the index skips (HIDDEN names, other sessions' `.worktree` checkouts). */
+function skipped(rel: string): boolean {
+  return rel.split('/').some((seg) => HIDDEN.has(seg) || seg === WORKTREE_DIR);
+}
+
+/**
+ * Walk one project, at most `max` files. A folder in a git repository is
+ * listed by git (what it ignores is left out); any other folder is read
+ * depth-first, and a repository found inside it is listed by git in turn.
+ * Symlinks report neither isDirectory nor isFile on a Dirent, so the plain
+ * walk skips them - a flat filename index doesn't need them, and it
+ * sidesteps symlink cycles for free.
  */
 async function walkProject(
   root: string,
   projectId: string,
   projectName: string,
   out: SearchFileEntry[],
+  max: number,
 ): Promise<void> {
   const fs = runtimeFor(root).fs;
-  const stack = [root];
-  while (stack.length > 0 && out.length < MAX_FILES) {
-    const dir = stack.pop() as string;
+  const limit = out.length + max;
+  const add = (full: string, name: string): boolean => {
+    out.push({ path: full, name, projectId, projectName, hostId: null });
+    return out.length < limit;
+  };
+  // `git`: the folder may be inside a repository (the project root, or a
+  // folder git did not enter) - ask git before reading it.
+  const stack: Array<{ dir: string; git: boolean }> = [{ dir: root, git: true }];
+  while (stack.length > 0 && out.length < limit) {
+    const { dir, git } = stack.pop() as { dir: string; git: boolean };
     let dirents;
     try {
       dirents = await fs.readdir(dir, { withFileTypes: true });
     } catch {
       continue; // unreadable dir (permissions, vanished mid-walk) - skip, don't abort
     }
+    const listing = git || dirents.some((d) => d.name === '.git') ? await gitListing(dir) : null;
+    if (listing) {
+      for (const rel of listing.dirs) {
+        if (!skipped(rel)) stack.push({ dir: join(dir, rel), git: true });
+      }
+      for (const rel of listing.files) {
+        if (skipped(rel)) continue;
+        if (!add(join(dir, rel), basename(rel))) break;
+      }
+      continue;
+    }
     for (const d of dirents) {
-      if (HIDDEN.has(d.name)) continue;
+      if (HIDDEN.has(d.name) || d.name === WORKTREE_DIR) continue;
       const full = join(dir, d.name);
       if (d.isDirectory()) {
-        stack.push(full);
+        stack.push({ dir: full, git: false });
       } else if (d.isFile()) {
-        out.push({ path: full, name: d.name, projectId, projectName, hostId: null });
-        if (out.length >= MAX_FILES) break;
+        if (!add(full, d.name)) break;
       }
     }
   }
 }
 
-async function buildLocalIndex(rows: ProjectRow[]): Promise<SearchFileEntry[]> {
+async function buildLocalIndex(
+  rows: ProjectRow[],
+  limits: { project: number; total: number },
+): Promise<SearchFileEntry[]> {
   const out: SearchFileEntry[] = [];
   for (const p of rows) {
     if (!p.path) continue; // a project without a folder has nothing to index
     // A remote project is its host's to walk (below).
     if (p.hostId || runtimeFor(p.path).remote) continue;
-    await walkProject(p.path, p.id, p.name, out);
-    if (out.length >= MAX_FILES) break;
+    // Each project gets its own share: one large project never hides the rest.
+    const budget = Math.min(limits.project, limits.total - out.length);
+    await walkProject(p.path, p.id, p.name, out, budget);
+    if (out.length >= limits.total) break;
   }
   return out;
 }
@@ -163,7 +249,7 @@ export function changeTouchesIndex(root: string, path: string): boolean {
   if (rel === '') return true;
   if (rel.startsWith('..') || posix.isAbsolute(rel)) return false;
   // The walk skips these names (and `.worktree`: other sessions' checkouts).
-  return !rel.split('/').some((seg) => HIDDEN.has(seg) || seg === '.worktree');
+  return !rel.split('/').some((seg) => HIDDEN.has(seg) || seg === WORKTREE_DIR);
 }
 
 /** One host project's `fsIndex` answer as entries (null when it is no answer). */
@@ -189,6 +275,7 @@ function entriesOf(answer: unknown, p: ProjectRow & { path: string }, hostId: st
 export function registerSearchIpc(deps: SearchDeps = {}): () => void {
   const now = deps.now ?? Date.now;
   const loadProjects = deps.projects ?? readProjects;
+  const limits = deps.limits ?? { project: MAX_PROJECT_FILES, total: MAX_FILES };
   const hostIndexes = new Map<string, HostIndex>();
   let disposed = false;
 
@@ -255,7 +342,7 @@ export function registerSearchIpc(deps: SearchDeps = {}): () => void {
     if (cache && now() - cache.at <= TTL_MS) local = cache.files;
     else {
       if (!building) {
-        building = buildLocalIndex(rows).finally(() => {
+        building = buildLocalIndex(rows, limits).finally(() => {
           building = null;
         });
       }

@@ -258,6 +258,40 @@ export function parseUntrackedFiles(out: string): string[] {
 }
 
 /**
+ * `git ls-files -z -s` (the index, relative to the folder it ran in): the
+ * files, and the gitlinks (mode 160000 - a submodule's folder, never a file).
+ * A conflicted path is staged up to three times; it is listed once.
+ */
+export function parseLsFilesStaged(out: string): { files: string[]; gitlinks: string[] } {
+  const files = new Set<string>();
+  const gitlinks = new Set<string>();
+  for (const record of out.split('\0')) {
+    const tab = record.indexOf('\t');
+    if (tab < 0) continue;
+    const path = record.slice(tab + 1);
+    if (!path) continue;
+    if (record.startsWith('160000 ')) gitlinks.add(path);
+    else files.add(path);
+  }
+  return { files: [...files], gitlinks: [...gitlinks] };
+}
+
+/**
+ * `git ls-files -z --others --exclude-standard`: the untracked files, and the
+ * folders git does not enter (an untracked nested repository, `dir/`).
+ */
+export function parseLsFilesOthers(out: string): { files: string[]; dirs: string[] } {
+  const files: string[] = [];
+  const dirs: string[] = [];
+  for (const path of out.split('\0')) {
+    if (!path) continue;
+    if (path.endsWith('/')) dirs.push(path.slice(0, -1));
+    else files.push(path);
+  }
+  return { files, dirs };
+}
+
+/**
  * The lines a new file adds, counted the way `git diff --numstat` counts them
  * once the file is tracked: one per newline plus an unterminated last line, so
  * an empty file adds 0. Null for a binary file - a NUL byte in the first 8000

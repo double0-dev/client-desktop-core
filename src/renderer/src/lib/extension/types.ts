@@ -327,6 +327,8 @@ export type SessionViewSlot = {
 export type HostStatusFeed = {
   statuses(): Promise<HostStatus[]>;
   onChanged(cb: (statuses: HostStatus[]) => void): () => void;
+  /** Connect a host the user asked for (a surface's Connect); absent = none offered. */
+  connect?(hostId: string): Promise<unknown>;
 };
 
 export type HostsSlot = {

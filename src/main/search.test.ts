@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -84,12 +85,18 @@ function fakeHosts() {
   };
 }
 
-function register(rows: Rows, host?: ReturnType<typeof fakeHosts>, broadcast = vi.fn()) {
+function register(
+  rows: Rows,
+  host?: ReturnType<typeof fakeHosts>,
+  broadcast = vi.fn(),
+  limits?: { project: number; total: number },
+) {
   dispose = registerSearchIpc({
     projects: async () => rows,
     hosts: host?.hosts,
     broadcast,
     now: () => clock,
+    limits,
   });
   return broadcast;
 }
@@ -249,6 +256,99 @@ describe('search:listFiles', () => {
     await vi.waitFor(() => expect(broadcast).toHaveBeenCalledTimes(2));
     const res = await list();
     expect(res.files.map((f) => f.name)).toEqual(['README.md', 'app.ts']);
+  });
+});
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync(
+    'git',
+    ['-c', 'user.name=Emma Wilson', '-c', 'user.email=emmaw@example.com', ...args],
+    { cwd, encoding: 'utf8', timeout: 10_000 },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+}
+
+function write(path: string, body = ''): void {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, body);
+}
+
+const names = (res: SearchAnswer) => res.files.map((f) => f.path.slice(dir.length + 1)).sort();
+
+describe('search:listFiles - this machine', () => {
+  it('lists what git shows: tracked and new files, never ignored or deleted ones', async () => {
+    // The bug: a project's gitignored video frames (50 000 of them) used up
+    // the whole list, and another project's files were never indexed.
+    git(dir, 'init', '-q');
+    write(join(dir, '.gitignore'), 'capture/\n*.log\n');
+    write(join(dir, 'src', 'old.ts'));
+    write(join(dir, 'gone.ts'));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'init');
+    rmSync(join(dir, 'gone.ts'));
+    write(join(dir, 'capture', 'frame-0001.png'));
+    write(join(dir, 'debug.log'));
+    write(join(dir, 'notes.md'));
+    register(LOCAL());
+    expect(names(await list())).toEqual(['.gitignore', 'notes.md', 'src/main.ts', 'src/old.ts']);
+  });
+
+  it('walks a folder of repositories, each listed by its own git', async () => {
+    mkdirSync(join(dir, 'api'));
+    git(join(dir, 'api'), 'init', '-q');
+    write(join(dir, 'api', '.gitignore'), 'dist/\n');
+    write(join(dir, 'api', 'server.ts'));
+    write(join(dir, 'api', 'dist', 'server.js'));
+    write(join(dir, 'README.md'));
+    register(LOCAL());
+    expect(names(await list())).toEqual([
+      'README.md',
+      'api/.gitignore',
+      'api/server.ts',
+      'src/main.ts',
+    ]);
+  });
+
+  it('enters a repository nested in another, but never another session’s worktree', async () => {
+    git(dir, 'init', '-q');
+    write(join(dir, 'tools', 'cli', 'run.ts'));
+    git(join(dir, 'tools', 'cli'), 'init', '-q');
+    write(join(dir, '.worktree', 'fix-login', 'src', 'main.ts'));
+    git(join(dir, '.worktree', 'fix-login'), 'init', '-q');
+    register(LOCAL());
+    expect(names(await list())).toEqual(['src/main.ts', 'tools/cli/run.ts']);
+  });
+
+  it('gives each project its own share, so a large one never hides the next', async () => {
+    const big = join(dir, 'big');
+    const small = join(dir, 'small');
+    for (let i = 0; i < 10; i++) write(join(big, `f${i}.txt`));
+    write(join(small, 'krvavec.ski-map.yaml'));
+    register(
+      [
+        { id: 'big', name: 'big', path: big, hostId: null },
+        { id: 'small', name: 'small', path: small, hostId: null },
+      ],
+      undefined,
+      vi.fn(),
+      { project: 4, total: 6 },
+    );
+    const res = await list();
+    expect(res.files.filter((f) => f.projectId === 'big')).toHaveLength(4);
+    expect(res.files.filter((f) => f.projectId === 'small').map((f) => f.name)).toEqual([
+      'krvavec.ski-map.yaml',
+    ]);
+  });
+
+  it('stops at the total ceiling', async () => {
+    for (const p of ['a', 'b', 'c']) for (let i = 0; i < 3; i++) write(join(dir, p, `${i}.txt`));
+    register(
+      ['a', 'b', 'c'].map((p) => ({ id: p, name: p, path: join(dir, p), hostId: null })),
+      undefined,
+      vi.fn(),
+      { project: 3, total: 7 },
+    );
+    expect((await list()).files).toHaveLength(7);
   });
 });
 

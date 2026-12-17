@@ -18,6 +18,8 @@ import {
   parseStatus,
   parseTrack,
   parseUntrackedFiles,
+  parseLsFilesStaged,
+  parseLsFilesOthers,
   parseWorktrees,
   parseRemoteTags,
   parsePrunedRefs,
@@ -798,5 +800,40 @@ describe('a refused remote operation on a host (plan 28 › spec 10.1)', () => {
     );
     expect(hostKeyMessage('build-box', null)).toContain("the remote's host key");
     expect(hostAuthMessage('build-box')).toMatch(/^build-box's credentials were refused/);
+  });
+});
+
+describe('parseLsFilesStaged', () => {
+  it('lists staged files once and keeps a submodule apart as a folder', () => {
+    expect(
+      parseLsFilesStaged(
+        z(
+          '100644 1111111111111111111111111111111111111111 0\tsrc/app.ts',
+          '100755 2222222222222222222222222222222222222222 0\tbin/run',
+          '160000 3333333333333333333333333333333333333333 0\tvendor/sdk',
+          // A conflict stages the path three times: one file.
+          '100644 4444444444444444444444444444444444444444 1\tREADME.md',
+          '100644 5555555555555555555555555555555555555555 2\tREADME.md',
+          '100644 6666666666666666666666666666666666666666 3\tREADME.md',
+          '100644 7777777777777777777777777777777777777777 0\tdocs/a\tb.md',
+        ),
+      ),
+    ).toEqual({
+      files: ['src/app.ts', 'bin/run', 'README.md', 'docs/a\tb.md'],
+      gitlinks: ['vendor/sdk'],
+    });
+  });
+
+  it('returns nothing for an empty index', () => {
+    expect(parseLsFilesStaged('')).toEqual({ files: [], gitlinks: [] });
+  });
+});
+
+describe('parseLsFilesOthers', () => {
+  it('splits untracked files from the nested repositories git does not enter', () => {
+    expect(parseLsFilesOthers(z('notes.txt', 'tools/cli/', 'src/new.ts'))).toEqual({
+      files: ['notes.txt', 'src/new.ts'],
+      dirs: ['tools/cli'],
+    });
   });
 });
